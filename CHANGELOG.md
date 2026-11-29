@@ -10,6 +10,18 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.11.2] - 2026-11-29
+
+### 中文
+- 「本地 Agent 用量」的扫描周期现在与顶栏的自动刷新设置一致：之前主进程缓存扫描结果 5 分钟、界面另有一道 5 分半的节流，设成 30 秒时实际要 5–10 分钟才重新扫一次；现在设多久就扫多久，删除会话后只有最后一个扫描周期内产生的用量来不及归档。关到托盘时按「自动刷新间隔与 1 分钟中的较大值」归档（每轮要开关一个隐藏窗口，不宜更频）
+- Trae 的云端同步改为每 5 分钟一次，不再跟着本地扫描的频率走（它是网络请求）；两次同步之间用上次同步的结果
+- 模型价格缓存的检查改为每分钟一次，不再在每轮扫描时解析整个缓存文件
+
+### English
+- The local agent usage scan now runs at exactly the auto-refresh interval set in the top bar: before, the main process cached scan results for 5 minutes and the renderer throttled for another 5½, so a 30 s setting still rescanned every 5–10 minutes; now deleting a conversation can only lose the usage produced within the last scan interval. Closed to the tray, it archives at the larger of the auto-refresh interval and one minute (each cycle opens and closes a hidden window, so faster is not worth it)
+- Trae's cloud sync now runs once every 5 minutes instead of following the local scan cadence (it is a network round-trip); between syncs the last synced result is used
+- The model pricing cache is checked once a minute instead of parsing the whole cache file on every scan
+
 ## [v0.11.1] - 2026-11-28
 
 ### 中文
