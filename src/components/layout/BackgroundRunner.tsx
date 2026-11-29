@@ -41,11 +41,17 @@ function CycleSignal() {
   const { refreshTick, refreshingAll } = useData()
   const sent = useRef(false)
 
+  // No cleanup for the timer on purpose. The tick can advance twice within the
+  // settle window (React StrictMode runs the hydration effect twice in dev, so
+  // two refresh cycles finish back to back): a cleanup would clear the first
+  // timer on the second tick, and `sent` would then refuse to arm another, so
+  // `backgroundDone` never fired and the window sat until the 90 s guard. The
+  // flag already makes the send idempotent, and a timer that fires after the
+  // window is gone only hits a dead bridge.
   useEffect(() => {
     if (sent.current || refreshTick === 0 || refreshingAll) return
     sent.current = true
-    const timer = setTimeout(() => void window.desktopBridge?.backgroundDone(), SETTLE_MS)
-    return () => clearTimeout(timer)
+    setTimeout(() => void window.desktopBridge?.backgroundDone(), SETTLE_MS)
   }, [refreshTick, refreshingAll])
 
   return null
