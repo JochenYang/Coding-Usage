@@ -434,7 +434,16 @@ const TOKSCALE_CLIENTS = [
   'micode',
   'pi',
 ]
-const TOKSCALE_CACHE_MS = 5 * 60_000
+
+/**
+ * Trae usage lives behind an account sync (`tokscale trae sync`), not local
+ * session files, and that sync is a network round-trip to Trae. The local
+ * scan itself follows the user's auto-refresh interval — at 30 s that would
+ * hit Trae's API every 30 s for data that is a cloud-side aggregate anyway —
+ * so the sync gets its own cadence and `graph` reads whatever the last sync
+ * left in tokscale's cache in between.
+ */
+const TRAE_SYNC_MIN_MS = 5 * 60_000
 
 /** One locally read agent whose payload the main process merges into the scan */
 interface LocalAgentPayload {
@@ -466,8 +475,8 @@ interface TokScanResult {
   skippedDetails?: Record<string, string>
   /** Which price table priced this scan and when it was fetched */
   pricing?: PricingMeta
-  /** Epoch ms when the scan was requested — kept stable across cache hits so
-   *  the renderer can show an honest as-of time instead of re-stamping "now" */
+  /** Epoch ms when the scan was requested — stamped at request time, not
+   *  completion, so the renderer's as-of label never claims fresher than asked */
   scannedAt?: number
   /** Deferred bookkeeping of locally read agents, run once the merge landed */
   commits?: Array<() => void>
@@ -475,9 +484,41 @@ interface TokScanResult {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-let tokScanCache: { at: number; result: TokScanResult } | null = null
-/** In-flight scan shared by overlapping requests (tick + manual click) */
+/**
+ * In-flight scan shared by overlapping requests (refresh tick + manual click
+ * + the renderer remounting). There is deliberately no result cache: the
+ * local scan runs at the user's auto-refresh interval like every other
+ * refresh, so the store's history is at most one interval behind the disk.
+ */
 let tokScanInflight: Promise<TokScanResult> | null = null
+/** Last `tokscale trae sync` attempt (success or not), epoch ms; 0 = never */
+let traeSyncAt = 0
+let traeSyncInflight: Promise<void> | null = null
+
+/**
+ * Run `tokscale trae sync` if the last attempt is older than
+ * {@link TRAE_SYNC_MIN_MS}; overlapping callers share one round-trip.
+ *
+ * Best-effort by design: silently skipped when unauthenticated, a no-op for
+ * variants whose API returns nothing. A failed attempt still counts as an
+ * attempt — the alternative is a retry on every scan, which at a 30 s
+ * interval is a request storm against a third-party API for a sync that
+ * just failed.
+ */
+async function syncTraeIfDue(): Promise<void> {
+  if (Date.now() - traeSyncAt < TRAE_SYNC_MIN_MS) return
+  if (traeSyncInflight) return traeSyncInflight
+  traeSyncAt = Date.now()
+  traeSyncInflight = runTokscale(['trae', 'sync', '--since', '30'])
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .finally(() => {
+      traeSyncInflight = null
+    })
+  return traeSyncInflight
+}
 
 // Subscription probes cost upstream API calls (Gemini up to three round-trips),
 // so successful outcomes are cached briefly to survive Plans-page revisits.
@@ -767,11 +808,26 @@ async function fetchLiteLlmPricing(): Promise<unknown | null> {
 }
 
 /**
+ * How often {@link ensurePricingCache} looks at the on-disk cache at all. The
+ * check reads and parses the whole ~4 MB LiteLLM file just to look at one
+ * timestamp, and the local scan now runs at the auto-refresh interval (15–30 s
+ * at the low end), so the check itself is rate-limited. A skipped check only
+ * delays a stale rewrite by at most this long against a one-hour TTL — and
+ * that delay is also how long tokscale may be left probing GitHub on its own
+ * (where that is blocked, every scan pays the probe's timeout), so it is kept
+ * to one minute rather than the five the parse cost alone would allow.
+ */
+const PRICING_CHECK_MIN_MS = 60_000
+let pricingCheckedAt = 0
+
+/**
  * Make tokscale's pricing probe a no-op before every full scan: rewrite the
  * cache when it's missing or stale, through the same mirror the update feed
  * uses. Never throws; a failed fetch leaves whatever cache exists in place.
  */
 async function ensurePricingCache(): Promise<void> {
+  if (Date.now() - pricingCheckedAt < PRICING_CHECK_MIN_MS) return
+  pricingCheckedAt = Date.now()
   try {
     const cached = await readPricingCache()
     const nowSecs = Math.floor(Date.now() / 1000)
@@ -904,10 +960,9 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
   // intermittent exit-101 panics on CJK provider ids (unicode-width string
   // slicing). JSON output is unaffected.
   const baseArgs = ['graph', '--client', TOKSCALE_CLIENTS.join(','), '--since', '2020-01-01', '--no-spinner']
-  // Trae usage lives behind an account sync (tokscale trae sync), not local
-  // session files. Best-effort: silently skipped when unauthenticated, and a
-  // no-op for variants whose API returns nothing.
-  await runTokscale(['trae', 'sync', '--since', '30']).catch(() => {})
+  // Cloud-side Trae usage is refreshed on its own cadence (see syncTraeIfDue);
+  // `graph` below reads whatever the last sync left in tokscale's cache.
+  await syncTraeIfDue()
   let daily: unknown
   try {
     daily = await runTokscale(baseArgs)
@@ -930,9 +985,9 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
   }
 
   const merged = await scanPerClientWithFallback(baseArgs)
-  // Throw (not return `{error}`): the IPC handler surfaces failures without
-  // caching them, so a manual refresh always re-attempts the scan instead of
-  // replaying a stale error for the cache window.
+  // Throw (not return `{error}`): the IPC handler answers a thrown scan with
+  // stored history and surfaces the failure, so a manual refresh always
+  // re-attempts the scan instead of replaying a stale error.
   if (merged == null) {
     // Every tokscale client failed; the locally read agents still beat a blank
     // card, so serve those rather than surfacing nothing at all.
@@ -1710,30 +1765,26 @@ function registerIpc(): void {
     return `${boundary.getFullYear()}-${month}-${day}`
   }
 
-  // Local agent usage scan. Cached in the main process: a full three-period
-  // scan takes tens of seconds, so repeated renderer refreshes are cheap. Each
-  // result carries the epoch ms of its scan request (`scannedAt`) — cache hits
-  // return the original stamp, so the renderer's as-of time stays honest — and
-  // overlapping calls share one in-flight round-trip instead of spawning the
-  // binary twice. Every result is folded into the history store first (see
-  // usage-store.ts), so a deleted session file cannot erase its usage.
+  // Local agent usage scan. It runs at the renderer's auto-refresh cadence
+  // with no result cache, so the history store is at most one interval behind
+  // the disk; overlapping calls share one in-flight round-trip instead of
+  // spawning the binary twice. Each result carries the epoch ms of its scan
+  // request (`scannedAt`), stamped at request time so the renderer's as-of
+  // label never claims fresher than asked. Every result is folded into the
+  // history store first (see usage-store.ts), so a deleted session file
+  // cannot erase its usage.
   ipcMain.handle('tokscale:scan', async (): Promise<TokScanResult> => {
     const now = Date.now()
-    if (tokScanCache && now - tokScanCache.at < TOKSCALE_CACHE_MS) return tokScanCache.result
     if (tokScanInflight) return tokScanInflight
     const pending = (async (): Promise<TokScanResult> => {
       try {
         const result = await scanTokscaleUsage()
-        // Stamp the request time, not the completion time: the data is read
-        // during the scan, and the label must never claim fresher than we
-        // asked. Same anchor as the cache window (`at`) above.
         const { commits = [], ...rest } = result
         const daily = await persistScanHistory(result.daily)
         // Only now that the payload is in the store may the readers advance
         // their marks; a failure above leaves them where they were.
         for (const commit of commits) commit()
         const stamped: TokScanResult = { ...rest, daily, scannedAt: now }
-        tokScanCache = { at: now, result: stamped }
         return stamped
       } catch (e) {
         // A failed scan must not blank the dashboard: the store may already hold
@@ -1769,12 +1820,7 @@ function registerIpc(): void {
   ipcMain.handle('usage:stats', async (): Promise<UsageStoreStats> => getUsageStoreStats())
 
   ipcMain.handle('usage:purge', async (_event, beforeDays: unknown): Promise<UsagePurgeResult> => {
-    if (beforeDays === null) {
-      // The cached scan result still carries the deleted days; dropping it makes
-      // the renderer's follow-up refresh re-merge from what actually remains.
-      tokScanCache = null
-      return purgeUsageBefore(null)
-    }
+    if (beforeDays === null) return purgeUsageBefore(null)
     if (
       typeof beforeDays !== 'number' ||
       !Number.isInteger(beforeDays) ||
@@ -1783,7 +1829,6 @@ function registerIpc(): void {
     ) {
       return { removed: 0, stats: getUsageStoreStats() }
     }
-    tokScanCache = null
     return purgeUsageBefore(usageCutoffDay(beforeDays))
   })
 

@@ -876,9 +876,10 @@ export function summarizeScan(raw: unknown): AgentUsageVM {
     modelDaily,
     skippedClients,
     skippedDetails,
-    // The real scan time from the main process (kept stable across its
-    // 5-minute cache window). Undatable payloads stay null (no as-of shown)
-    // rather than pretending "now" — a missing stamp must not fake freshness.
+    // The real scan time from the main process (the stamp of the request that
+    // produced this payload, shared by overlapping callers of that scan).
+    // Undatable payloads stay null (no as-of shown) rather than pretending
+    // "now" — a missing stamp must not fake freshness.
     scannedAt:
       typeof root.scannedAt === 'number' && Number.isFinite(root.scannedAt)
         ? root.scannedAt

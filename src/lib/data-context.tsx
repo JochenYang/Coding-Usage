@@ -65,6 +65,13 @@ const RESTORE_GRACE_MS = 1_000
 const SNAPSHOT_READY_TIMEOUT_MS = 3_000
 /** How often the derive memo re-runs just to re-check the snapshot age */
 const AGE_TICK_MS = 60 * 60_000
+/**
+ * Debounce for the local-usage scan on returning to a visible window. Fixed on
+ * purpose rather than derived from the refresh interval: alt-tab bursts must
+ * not re-run a scan, and waking from sleep must refresh at once whatever the
+ * interval is.
+ */
+const VISIBILITY_SCAN_GAP_MS = 30_000
 
 function readFxCache(): { fetchedAt: number; rates: FxRates } | null {
   try {
@@ -482,28 +489,32 @@ export function DataProvider({
   // Local agent scan. One shot at mount (a local scan needs no decrypted
   // keys), then it rides the same refresh cycle as everything else — the
   // manual refresh buttons and the auto-refresh tick, both through refreshAll —
-  // so its cadence follows the user's auto-refresh setting instead of a hidden
-  // timer. The main process caches a scan for 5 minutes; silent (timer-driven)
-  // attempts are throttled just past that window, so each allowed attempt
-  // yields a real rescan instead of re-transferring cached JSON.
-  const AGENT_REFRESH_MIN_MS = 5 * 60_000 + 30_000
+  // so its cadence is exactly the user's auto-refresh setting, with no second
+  // hidden timer and no result cache on either side of the IPC. The main
+  // process runs one scan at a time (overlapping requests share the in-flight
+  // round-trip), so a short interval cannot stack scans; Trae's cloud sync
+  // inside that scan is throttled separately on the main side.
   const agentAttemptAtRef = useRef(0)
   /** In-flight scan shared by overlapping callers (mount cycle + refreshAll) */
   const agentInflightRef = useRef<Promise<void> | null>(null)
 
-  const refreshAgentUsage = useCallback(async (opts?: { silent?: boolean }) => {
+  const refreshAgentUsage = useCallback(async (opts?: { silent?: boolean; minGapMs?: number }) => {
     const bridge = window.desktopBridge
     if (!bridge) return
     const silent = opts?.silent ?? false
-    if (silent && Date.now() - agentAttemptAtRef.current < AGENT_REFRESH_MIN_MS) return
+    // Only callers that can fire in bursts (visibility flips) ask for a gap;
+    // the refresh tick and the manual button are spaced by the user already.
+    const minGapMs = opts?.minGapMs ?? 0
+    if (minGapMs > 0 && Date.now() - agentAttemptAtRef.current < minGapMs) return
     // Overlapping triggers (mount effect + mount refreshAll, rapid clicks)
     // share the running round-trip; the initiating call owns the spinner.
     if (agentInflightRef.current) return agentInflightRef.current
     agentAttemptAtRef.current = Date.now()
     const run = (async (): Promise<void> => {
       if (!silent) setAgentUsageLoading(true)
-      // A warm main-process cache answers in milliseconds — hold the spinner up
-      // briefly anyway so the press always reads as "a refresh happened".
+      // A scan takes seconds, not milliseconds — the floor only matters if the
+      // main process ever answers from a warm path; it keeps the press reading
+      // as "a refresh happened" either way.
       const startedAt = Date.now()
       try {
         const raw = await bridge.tokscaleScan()
@@ -543,11 +554,14 @@ export function DataProvider({
 
   // Returning to a visible window (wake from sleep, minimized across midnight)
   // asks for a silent attempt so "today" numbers cannot sit on yesterday's
-  // totals; quick switch-backs are absorbed by the throttle above.
+  // totals. Quick switch-backs are absorbed by a short gap rather than the
+  // refresh interval: the scan is cheap, just not free, and alt-tab should
+  // not re-run it.
   useEffect(() => {
     if (!window.desktopBridge) return
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') void refreshAgentUsage({ silent: true })
+      if (document.visibilityState === 'visible')
+        void refreshAgentUsage({ silent: true, minGapMs: VISIBILITY_SCAN_GAP_MS })
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)

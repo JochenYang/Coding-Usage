@@ -145,22 +145,36 @@ export class Background {
 /** Highest auto-refresh interval we arm; anything beyond it counts as off. */
 const MAX_REFRESH_MINUTES = 120
 
+/**
+ * Lowest interval the tray cycle runs at, whatever the user set. One cycle
+ * is a hidden window created, mounted, run and destroyed (~115 MB peak for a
+ * few seconds) — at the 15–30 s end of the refresh setting that is a window
+ * every half-minute for data nobody is looking at. A product floor on the
+ * cycle's own cost, independent of the refresh setting's option list.
+ */
+const MIN_CYCLE_MINUTES = 1
+
+/**
+ * The tray cycle's interval for a stored `autoRefreshMin`: off stays off,
+ * anything out of range (an imported backup, a corrupted mirror) is off, and
+ * a value below the floor is raised to it.
+ */
+export function clampCycleMinutes(minutes: unknown): number {
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0 || minutes > MAX_REFRESH_MINUTES)
+    return 0
+  return minutes === 0 ? 0 : Math.max(minutes, MIN_CYCLE_MINUTES)
+}
+
 /** The user's refresh interval, read from the settings mirror. */
 async function refreshMinutes(userData: string): Promise<number> {
   try {
     const parsed: unknown = JSON.parse((await readSettingsMirror(userData)) ?? 'null')
     if (parsed == null || typeof parsed !== 'object') return 0
-    const minutes = (parsed as { autoRefreshMin?: unknown }).autoRefreshMin
     // Clamped, not passed through: an imported backup can carry an unbounded
     // value, and past Node's 2^31-1 ms setTimeout cap `minutes * 60_000`
     // overflows into an immediate fire — the cycle window would close and
     // reopen in a ~90 s loop for the whole session. Off-by-default beats that.
-    return typeof minutes === 'number' &&
-      Number.isFinite(minutes) &&
-      minutes >= 0 &&
-      minutes <= MAX_REFRESH_MINUTES
-      ? minutes
-      : 0
+    return clampCycleMinutes((parsed as { autoRefreshMin?: unknown }).autoRefreshMin)
   } catch {
     // No mirror yet: nothing to refresh on a schedule
     return 0

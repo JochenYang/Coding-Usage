@@ -125,9 +125,9 @@ function useUsageHistory() {
       }
       setStats(result.stats)
       setNotice(t.prefs.purgeDone(result.removed))
-      // The main process dropped its cached scan, so this re-merges from what
-      // actually remains. Without it the usage pages would keep showing the
-      // deleted days until the next scheduled refresh.
+      // Re-scan so the usage pages re-merge from what actually remains; without
+      // it they would keep showing the deleted days until the next scheduled
+      // refresh (days whose source is still on disk come back by design).
       void refreshAgentUsage()
     } finally {
       setPurging(false)

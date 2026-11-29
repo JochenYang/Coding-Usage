@@ -185,7 +185,11 @@ electron/
    `reads` 数组直读 8 路本地存储后合并：DSH（原生转录，mergeAlways——`dsh` 不在
    TOKSCALE_CLIENTS 里）、CodeBuddy CN IDE、Cindy、Trae CN（mergeAlways，与 tokscale 的来源
    不相交）、MiniMax Code、Antigravity 三端、Qoder CN、Qoder global（这四路在 tokscale 已覆盖该
-   client 时跳过），聚合在 `src/lib/agent-usage.ts`。Antigravity 的三端各占一行
+   client 时跳过），聚合在 `src/lib/agent-usage.ts`。**扫描周期与自动刷新同频**：渲染层不另设
+   定时器、主进程不缓存结果（只做一轮内的 inflight 去重），用户设 30 秒就是每 30 秒一轮真扫描，
+   删除会话的丢失窗口因此等于自动刷新间隔；唯一的例外是 Trae 的云端同步（`tokscale trae sync`，
+   网络请求）在主进程按 5 分钟独立节流，`graph` 在两次同步之间读 tokscale 自己的缓存。
+   Antigravity 的三端各占一行
    （`antigravity-ide` / `antigravity` / `antigravity-cli`），与三张额度卡一一对应；
    **App 与 CLI 的 generation 记录不带时间戳**（递归扫遍 `gen_metadata` 各层都没有），所以按
    「到达日」归日：每轮扫描只计每个会话库新增的 generation（`idx` 高于上次记录的高水位），记在扫描
@@ -273,10 +277,12 @@ electron/
    原生深浅色跟随应用主题：渲染层在 locale/theme 变化时经 `prefs:tray-sync` 推送
    （`electron/tray-prefs.ts` 校验与双语词条），主进程据此重建菜单并设置
    `nativeTheme.themeSource`；首次推送到达前用系统 locale 猜测、按深色兜底。无窗口期间，主进程按
-   `autoRefreshMin` 定时开一个**隐藏窗口**（`#/background`）跑一轮完整的刷新、告警推导、
+   `max(autoRefreshMin, 1 分钟)` 定时开一个**隐藏窗口**（`#/background`）跑一轮完整的刷新、告警推导、
    推送与快照，页面回报 `background:done` 后立即销毁，超时 90 秒兜底。这样所有状态
    （已读、推送冷却、推送日志、趋势快照、日归档）仍在渲染层那一份 localStorage 里，
    主进程不重复实现数据层，也不会出现「同一告警窗口重开后重推」或「趋势断档」。
+   一轮就是一次窗口的创建与销毁（峰值约 115 MB），所以托盘周期不低于 1 分钟——这是对
+   周期自身成本的产品下限，不是另一个设置项。
 
 ## 4. 安全边界
 
