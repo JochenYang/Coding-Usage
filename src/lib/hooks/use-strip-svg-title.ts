@@ -10,8 +10,10 @@ import { useLayoutEffect, useRef } from 'react'
  * provider marks, `aria-hidden` where the name is printed beside the mark — so
  * the element itself only ever produced noise.
  *
- * Attach it to brand-mark wrappers ONLY: our own charts use `<title>` for real
- * per-slice data tooltips (see DonutChart), which must survive.
+ * Attach it to brand-mark wrappers ONLY. Our charts no longer carry `<title>`
+ * (DonutChart moved to a linked centre readout and legend; the tooltip-bearing
+ * charts use HTML tooltips), but the rule stays narrow on purpose: a `<title>`
+ * on a brand mark is always noise, a `<title>` elsewhere is a decision.
  *
  * Returns the ref to put on the wrapper element.
  */

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, animate, motion, useInView, useReducedMotion, useTransform, type MotionValue, motionValue } from 'motion/react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
+import { EASE_OUT } from '@/lib/ease'
 import { formatCompactValue } from '@/lib/format'
-import { CHART_W, labelIndexes, niceTicks, r2, smoothPath } from '@/lib/chart-math'
+import { CHART_W, labelIndexes, niceTicks, r2, smoothPath, type PlotCoord } from '@/lib/chart-math'
 import { useChartKeyboard } from '@/lib/hooks/use-chart-keyboard'
 import { ChartLegend, type LegendItem } from './ChartLegend'
 import { ChartTooltip, tooltipAnchor, type TooltipRow } from './ChartTooltip'
@@ -13,10 +15,20 @@ import { ChartTooltip, tooltipAnchor, type TooltipRow } from './ChartTooltip'
  * mix of models shifted over time rather than what the total was. Series are
  * already filtered/sorted by the caller; this component only lays them out.
  *
+ * Every sample is a pair of springs keyed by series and column, so a new
+ * range, a switched-off model or a rescaled axis morphs the curves instead of
+ * redrawing them. The lines draw in left to right the first time the chart
+ * scrolls into view. Inspecting a column glides a crosshair with haloed dots
+ * and recedes everything right of it, and the date under the crosshair rolls
+ * onto a pill while the labels it would cover step aside.
+ *
  * Curves carry no per-point markers (they turn a busy chart into beads on a
  * string); the hovered column is the one place a value is pinpointed, and the
  * legend doubles as the series filter so switching a model off does not require
  * leaving the chart.
+ *
+ * Motion modelled on beui.dev/charts/line-chart; the geometry stays in the
+ * shared viewBox so the chart keeps scaling with its container for free.
  */
 
 export interface MultiSeries {
@@ -55,6 +67,96 @@ export interface MultiSeriesChartProps {
 const W = CHART_W
 const PAD = { left: 44, right: 16, top: 12, bottom: 26 } as const
 
+/** Springs for the geometry and the crosshair — declared next to the gesture (DESIGN_SYSTEM §7). */
+const GLIDE = { type: 'spring', stiffness: 360, damping: 32, mass: 0.6 } as const
+/** The crosshair's line fades toward both ends of the plot. */
+const CROSSHAIR_GRADIENT = [
+  { offset: 0, opacity: 0 },
+  { offset: 0.25, opacity: 0.35 },
+  { offset: 0.75, opacity: 0.35 },
+  { offset: 1, opacity: 0 },
+] as const
+/** How much the curves right of the crosshair recede (mask darkness, 0–1). */
+const RECEDE = 0.55
+/** x labels closer than this to the crosshair hide behind its pill, in viewBox units. */
+const PILL_CLEAR = 46
+
+type AnimatedPoint = { x: MotionValue<number>; y: MotionValue<number> }
+type PointTarget = { key: string; x: number; y: number }
+const pointKey = (series: string, index: number) => JSON.stringify([series, index])
+
+/**
+ * One spring per coordinate, keyed by series and column. Paths read the same
+ * values, so a data change morphs every curve together.
+ */
+function useAnimatedPoints(targets: PointTarget[], reduce: boolean): Map<string, AnimatedPoint> {
+  const shape = targets.map((t) => t.key).join('\n')
+  const create = (previous?: Map<string, AnimatedPoint>) =>
+    new Map(
+      targets.map((target) => [
+        target.key,
+        previous?.get(target.key) ?? { x: motionValue(target.x), y: motionValue(target.y) },
+      ]),
+    )
+  const [stored, setStored] = useState(() => ({ shape, points: create() }))
+  let points = stored.points
+  if (stored.shape !== shape) {
+    points = create(stored.points)
+    setStored({ shape, points })
+  }
+  // Hover renders produce the same snapshot, so they never restart a spring.
+  const snapshot = useMemo(() => JSON.stringify(targets), [targets])
+  useLayoutEffect(() => {
+    const next: PointTarget[] = JSON.parse(snapshot)
+    const controls: ReturnType<typeof animate>[] = []
+    for (const target of next) {
+      const point = points.get(target.key)
+      if (!point) continue
+      for (const axis of ['x', 'y'] as const) {
+        if (reduce) point[axis].jump(target[axis])
+        else controls.push(animate(point[axis], target[axis], GLIDE))
+      }
+    }
+    return () => {
+      for (const control of controls) control.stop()
+    }
+  }, [snapshot, reduce, points])
+  return points
+}
+
+/** One curve: its path derives from the animated points, so it reshapes with them. */
+function Curve({
+  color,
+  points,
+  dimmed,
+}: {
+  color: string
+  points: (AnimatedPoint | null)[]
+  dimmed: boolean
+}) {
+  const values = points.flatMap((p) => (p ? [p.x, p.y] : []))
+  // SVG geometry has to reshape with the data; no transform of the whole path can express it.
+  const d = useTransform(values, (coords: number[]) => {
+    const pts: PlotCoord[] = []
+    let cursor = 0
+    for (const p of points) if (p) pts.push({ x: coords[cursor++], y: coords[cursor++] })
+    return smoothPath(pts)
+  })
+  return (
+    <motion.path
+      d={d}
+      fill="none"
+      stroke={color}
+      strokeWidth={2}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      initial={false}
+      animate={{ opacity: dimmed ? 0.25 : 1 }}
+      transition={{ duration: 0.18, ease: EASE_OUT }}
+    />
+  )
+}
+
 export function MultiSeriesChart({
   labels,
   series,
@@ -67,6 +169,7 @@ export function MultiSeriesChart({
   className,
 }: MultiSeriesChartProps) {
   const fmt = formatValue ?? formatCompactValue
+  const reduce = useReducedMotion() ?? false
   const [hover, setHover] = useState<number | null>(null)
   // Before the empty-state return below: hooks may not sit behind an early exit
   const { keyboard, frameProps } = useChartKeyboard(labels.length, hover, setHover)
@@ -85,14 +188,6 @@ export function MultiSeriesChart({
     return m
   }, [series])
 
-  if (labels.length === 0 || series.length === 0) {
-    return (
-      <div role="img" aria-label={ariaLabel} className={cn('flex h-full min-h-[120px] items-center justify-center', className)}>
-        <span className="text-xs text-subtle">&mdash;</span>
-      </div>
-    )
-  }
-
   const H = height
   const innerW = W - PAD.left - PAD.right
   const innerH = H - PAD.top - PAD.bottom
@@ -103,6 +198,35 @@ export function MultiSeriesChart({
   const xAt = (i: number) =>
     labels.length === 1 ? PAD.left + innerW / 2 : PAD.left + (i / (labels.length - 1)) * innerW
   const yAt = (v: number) => baselineY - (v / maxTick) * innerH
+
+  // Geometry targets exist even for the empty state so hook order never changes.
+  // Memoised on the inputs that move a point: a hover re-renders the component
+  // every few pixels, and rebuilding (and re-hashing) 200+ targets each time
+  // was pure waste — the springs only ever act on real data changes.
+  const targets = useMemo<PointTarget[]>(() => {
+    const out: PointTarget[] = []
+    for (const s of series) for (let i = 0; i < labels.length; i++) out.push({ key: pointKey(s.id, i), x: xAt(i), y: yAt(s.values[i] ?? 0) })
+    return out
+    // Geometry depends on `labels` only through its length, so the inline
+    // arrays the caller rebuilds each render must not invalidate this memo.
+  }, [series, labels.length, maxTick, innerH])
+  const points = useAnimatedPoints(targets, reduce)
+
+  const ref = useRef<HTMLDivElement>(null)
+  const inView = useInView(ref, { once: true, amount: 0.3 })
+  const revealed = inView || reduce
+  const clipId = useId()
+  // Pill roll state lives up here: hooks may not sit behind the empty-state exit.
+  const [lastShown, setLastShown] = useState<number | null>(null)
+  const [pillDirection, setPillDirection] = useState(1)
+
+  if (labels.length === 0 || series.length === 0) {
+    return (
+      <div role="img" aria-label={ariaLabel} className={cn('flex h-full min-h-[120px] items-center justify-center', className)}>
+        <span className="text-xs text-subtle">&mdash;</span>
+      </div>
+    )
+  }
 
   const legendItems: LegendItem[] = series.map((s) => ({
     id: s.id,
@@ -153,6 +277,19 @@ export function MultiSeriesChart({
   // every series idle that day — it would point at empty space, so it follows
   // the bubble rather than the raw hover index.
   const shown = hover != null && activeRows.length > 0 ? hover : null
+  const inspecting = shown != null
+  const crossX = shown == null ? PAD.left : xAt(shown)
+  const spring = reduce ? { duration: 0 } : GLIDE
+  // The pill is 80 units wide; keep it inside the viewBox at both ends so the
+  // first and last dates are not clipped by the svg's edge (the x labels
+  // themselves already step aside the same way via textAnchor).
+  const pillX = Math.min(Math.max(crossX, 40), W - 40)
+
+  // Roll the pill's date up when moving right and down when moving left.
+  if (shown !== lastShown) {
+    if (shown != null && lastShown != null) setPillDirection(shown < lastShown ? -1 : 1)
+    setLastShown(shown)
+  }
 
   // Read out through a live region beside the plot rather than inside it: the
   // announcement is then one stable node whose text changes, instead of a node
@@ -181,6 +318,7 @@ export function MultiSeriesChart({
       <ChartLegend items={legendItems} className="mb-1" />
 
       <div
+        ref={ref}
         role="group"
         aria-label={[ariaLabel, keyboardHint].filter(Boolean).join(' · ') || undefined}
         {...frameProps}
@@ -194,18 +332,55 @@ export function MultiSeriesChart({
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
         >
+          <defs>
+            <clipPath id={`${clipId}-clip`}>
+              <motion.rect
+                x={0}
+                y={-16}
+                width={W}
+                height={H + 32}
+                style={{ originX: 0 }}
+                initial={reduce ? false : { scaleX: 0 }}
+                animate={{ scaleX: revealed ? 1 : 0 }}
+                transition={{ duration: 0.7, ease: EASE_OUT }}
+              />
+            </clipPath>
+            <linearGradient id={`${clipId}-cross`} x1="0" x2="0" y1={PAD.top} y2={baselineY} gradientUnits="userSpaceOnUse">
+              {CROSSHAIR_GRADIENT.map((stop) => (
+                <stop key={stop.offset} offset={stop.offset} stopColor="var(--color-foreground)" stopOpacity={stop.opacity} />
+              ))}
+            </linearGradient>
+            {/* Everything right of the crosshair recedes, so the curves read "up to here".
+                Mounted per inspection: it appears at the hovered column and only
+                ever glides while the pointer keeps moving. A persistent rect
+                would have to travel from the far left on every entry, and the
+                dark region sweeping in ahead of the crosshair read as a flicker. */}
+            <mask id={`${clipId}-recede`} maskUnits="userSpaceOnUse" x={0} y={-16} width={W} height={H + 32}>
+              <rect x={0} y={-16} width={W} height={H + 32} fill="white" />
+              <AnimatePresence>
+                {inspecting ? (
+                  <motion.rect
+                    key="recede"
+                    x={0}
+                    y={-16}
+                    width={W}
+                    height={H + 32}
+                    fill="black"
+                    initial={{ x: crossX, opacity: 0 }}
+                    animate={{ x: crossX, opacity: RECEDE }}
+                    exit={{ opacity: 0, transition: { duration: 0.18, ease: EASE_OUT } }}
+                    transition={{ x: spring, opacity: { duration: 0.18, ease: EASE_OUT } }}
+                  />
+                ) : null}
+              </AnimatePresence>
+            </mask>
+          </defs>
+
           {ticks.map((t, i) => {
             const y = r2(yAt(t))
             return (
               <g key={t}>
-                <line
-                  x1={PAD.left}
-                  x2={W - PAD.right}
-                  y1={y}
-                  y2={y}
-                  stroke="var(--color-border)"
-                  strokeOpacity={i === 0 ? 1 : 0.6}
-                />
+                <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke="var(--color-border)" strokeOpacity={i === 0 ? 1 : 0.6} />
                 <text x={PAD.left - 8} y={y + 3.5} textAnchor="end" fontSize={10} fill="var(--color-subtle)">
                   {fmt(t)}
                 </text>
@@ -213,46 +388,43 @@ export function MultiSeriesChart({
             )
           })}
 
-          {/* Curves. Series switched off in the legend stay drawn but recede, so
-              the mix they belong to is still readable behind the selection. */}
-          {series.map((s) => {
-            const coords = labels.map((_, i) => ({ x: xAt(i), y: yAt(s.values[i] ?? 0) }))
-            return (
-              <path
-                key={s.id}
-                d={smoothPath(coords)}
-                fill="none"
-                stroke={s.color}
-                strokeWidth={2}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                opacity={s.active === false ? 0.25 : 1}
-              />
-            )
-          })}
+          <g mask={`url(#${clipId}-recede)`}>
+            <motion.g clipPath={`url(#${clipId}-clip)`}>
+              {/* Series switched off in the legend stay drawn but recede, so
+                  the mix they belong to is still readable behind the selection. */}
+              {series.map((s) => (
+                <Curve
+                  key={s.id}
+                  color={s.color}
+                  dimmed={s.active === false}
+                  points={labels.map((_, i) => points.get(pointKey(s.id, i)) ?? null)}
+                />
+              ))}
+            </motion.g>
+          </g>
 
-          {shown != null && (
+          {inspecting && (
             <>
-              <line
-                x1={r2(xAt(shown))}
-                x2={r2(xAt(shown))}
+              <motion.line
                 y1={PAD.top}
                 y2={baselineY}
-                stroke="var(--color-foreground)"
-                strokeOpacity={0.25}
-                strokeDasharray="4 3"
+                x1={0}
+                x2={0}
+                stroke={`url(#${clipId}-cross)`}
+                initial={{ x: crossX, opacity: 0 }}
+                animate={{ x: crossX, opacity: 1 }}
+                transition={{ x: spring, opacity: { duration: 0.12 } }}
               />
               {series.map((s) => (
-                <circle
+                <motion.g
                   key={`d-${s.id}`}
-                  cx={r2(xAt(shown))}
-                  cy={r2(yAt(s.values[shown] ?? 0))}
-                  r={3.5}
-                  fill={s.color}
-                  stroke="var(--color-card)"
-                  strokeWidth={2}
-                  opacity={s.active === false ? 0.35 : 1}
-                />
+                  initial={{ x: crossX, y: yAt(s.values[shown!] ?? 0), opacity: 0, scale: 0.5 }}
+                  animate={{ x: crossX, y: yAt(s.values[shown!] ?? 0), opacity: s.active === false ? 0.35 : 1, scale: 1 }}
+                  transition={{ default: spring, opacity: { duration: 0.12 } }}
+                >
+                  <circle r={10} fill={s.color} opacity={0.18} />
+                  <circle r={3.5} fill={s.color} stroke="var(--color-card)" strokeWidth={2} />
+                </motion.g>
               ))}
             </>
           )}
@@ -265,10 +437,38 @@ export function MultiSeriesChart({
               textAnchor={i === 0 ? 'start' : i === labels.length - 1 ? 'end' : 'middle'}
               fontSize={10}
               fill="var(--color-subtle)"
+              // Step aside for the pill under the crosshair
+              opacity={inspecting && Math.abs(xAt(i) - crossX) < PILL_CLEAR ? 0 : 1}
+              style={{ transition: 'opacity 150ms' }}
             >
               {labels[i]}
             </text>
           ))}
+
+          {/* The inspected date rides a pill that glides with the crosshair;
+              its label rolls in the direction of travel. Clamped to the plot
+              so the last column's date is not cut off at the right edge. */}
+          {inspecting && (
+            <motion.g initial={{ x: pillX, opacity: 0 }} animate={{ x: pillX, opacity: 1 }} transition={{ x: spring, opacity: { duration: 0.12 } }}>
+              <g transform={`translate(0 ${H - 9})`}>
+                <foreignObject x={-40} y={-11} width={80} height={16}>
+                  <div className="flex h-[16px] items-center justify-center overflow-hidden">
+                    <span className="rounded-full bg-foreground px-2 text-[10px] font-medium leading-4 text-card">
+                      <motion.span
+                        key={labels[shown!]}
+                        className="block"
+                        initial={{ y: reduce ? 0 : pillDirection * 10, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        transition={reduce ? { duration: 0.12 } : GLIDE}
+                      >
+                        {labels[shown!]}
+                      </motion.span>
+                    </span>
+                  </div>
+                </foreignObject>
+              </g>
+            </motion.g>
+          )}
         </svg>
 
         {shown != null && (
