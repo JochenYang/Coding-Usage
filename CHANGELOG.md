@@ -10,6 +10,20 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.11.4] - 2026-11-30
+
+### 中文
+- 概览「用量分布」接入 beui 的环形图交互：悬停或键盘聚焦某个扇区（环上或图例）时该段弹出、其余淡出，中心切到该段的数值与名字，图例行高亮并显示占比条；首次进入视口时环形扫入。图例仍是「数值 占比」两列对齐
+- 趋势页「按模型拆分」曲线接入 beui 的折线动画：切换范围或筛选模型时曲线平滑形变而非重绘，首次进入视口从左扫入；悬停显示两端渐隐的十字线与各模型光晕点，十字线右侧曲线后退，日期标签滚入底部胶囊
+- 五个微交互（beui 移植）：顶栏、侧栏与本地用量卡的刷新按钮改为「回卷 → 旋转 → 滑行停靠 → ✓」，刷新完成后可立即再次点击；顶栏铃铛在新告警到达时摆动、徽标弹跳；集成页复制按钮 ✓ 描边、发送测试按钮纸飞机飞出后回场（微信渠道同步）；Agent 配置页重新读取按钮与连通性测试状态图标。所有动效在系统「减少动态效果」下降级为静止
+- 新增「界面音效」开关（设置 → 外观，默认关闭）：开启后复制成功、刷新完成、测试推送成功、新告警到达四个完成时刻播放一声合成提示音（Web Audio，无音频文件）；关闭时不会创建音频上下文，同一刷新有多个按钮时只响一次
+
+### English
+- The overview's usage distribution now follows beui's donut interaction: hovering or keyboard-focusing a slice, on the ring or in the legend, pops it out, dims the rest, swaps the centre to that slice's value and name, and highlights its legend row with a share bar; the ring sweeps in the first time it scrolls into view. The legend keeps its "value share" two-column alignment
+- The trends page's split-by-model curves take beui's line animation: a new range or filter morphs the curves instead of redrawing them, they draw in from the left on first view, and hovering shows a fading crosshair with haloed dots while everything right of it recedes and the date rolls onto a pill
+- Five micro-interactions ported from beui: the top bar, sidebar and local-usage refresh buttons wind up, spin, coast to upright and tick; a refresh in the check phase can be clicked again at once; the top-bar bell swings and its badge pops when an alert arrives; the integrations page copy button draws a check and the test-push button flies a paper plane out and back (the WeChat channel included); the agent page reload button and connectivity status icon follow suit. Everything settles to a still state under reduced motion
+- New "Interface sounds" switch (Settings > Appearance, off by default): when on, a short synthesized chime (Web Audio, no audio files) plays on four completion moments — copied, refresh landed, test push sent, a new alert batch; while off no audio context is ever created, and one refresh with several buttons chimes once
+
 ## [v0.11.3] - 2026-11-30
 
 ### 中文
