@@ -101,7 +101,10 @@ electron/
   codebuddy-usage.ts / qoder-usage.ts / cindy-usage.ts / dsh-usage.ts / workbuddy-aliases.ts
                           # tokscale 覆盖不到或读不可靠的本地用量来源（qoder / cindy 各自分国内、国际两行；
                           # dsh 自己读多帧 zstd 转录 + DSH 应用自己的用量插件存储：tokscale 的 dsh 读者
-                          # 遇到一个坏事件会丢弃整份会话，而转录只覆盖仍在磁盘的会话）
+                          # 遇到一个坏事件会丢弃整份会话，而转录只覆盖仍在磁盘的会话；
+                          # cindy 按文件增量读——Pi 只追加不重写，首轮分块读全文并记下游标与归因状态，
+                          # 之后每轮只读新增字节，文件变小或首行 session 头变了就整文件重读；
+                          # 游标只在主进程内存，重启付一次全量读）
   minimax-code-usage.ts / antigravity-usage.ts
                           # tokscale 读不到的 agent 自有会话库：mcode 客户端只支持 headless 捕获；
                           # Antigravity 的 IDE / App / CLI 三份 conversations/*.db 都在这条直读里，

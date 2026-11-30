@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { open, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /**
@@ -46,6 +46,22 @@ import { join } from 'node:path'
  * Forked / cloned sessions copy their branch entries, entry ids included, so
  * records are deduplicated by entry id: the generation happened once and must
  * be counted once no matter how many transcripts replay it.
+ *
+ * Reads are incremental. Pi appends to a session transcript and never rewrites
+ * it, so after the first full read of a file only the bytes past the last
+ * complete line are read again, with the attribution state (the model that
+ * last answered) carried over from the previous read. A file that shrank, or
+ * whose "append" no longer starts on the newline the cursor was left at, or
+ * opens with a different session header, was rewritten and is read whole. One
+ * rewrite shape is not detected: an in-place rewrite that keeps the header
+ * line byte-for-byte and happens to land on the old cursor's line boundary
+ * reads as an append. Nothing in Pi is known to do that. The state lives in
+ * the main process only: a restart pays one full read of the whole home (about
+ * 400 MB on a busy machine, two seconds) and every later scan reads a few
+ * kilobytes instead of all of it — which is what keeps a 30-second refresh
+ * from turning the main process into a CPU and memory spike. A file that turns
+ * out not to be a session is remembered as such too, so the extension caches
+ * and exports in the agent home are not re-read on every scan either.
  *
  * Privacy: only token counters, the cost figure, model/provider ids and
  * timestamps are read. Prompt, response, thinking and tool content are never
@@ -281,38 +297,80 @@ function entryTsMs(entry: Record<string, unknown>, message: Record<string, unkno
   return 0
 }
 
-/**
- * Parse one Pi session transcript into usage records.
- *
- * Returns null when the file is not a Pi session: the first line must be the
- * `session` header Pi writes before anything else. That gate is what keeps
- * unrelated `.jsonl` files inside the agent home out of the totals.
- *
- * Exported for unit tests; the reader below is the only production caller.
- */
-export function parseSessionTranscript(text: string, source = ''): TranscriptRecord[] | null {
-  const lines = text.split('\n')
-  let header: Record<string, unknown> | null = null
-  for (const line of lines) {
+/** Attribution state one transcript scan carries into the next incremental read */
+interface TranscriptCarry {
+  lastModel: string
+  lastProvider: string
+}
+
+interface TranscriptScan {
+  records: TranscriptRecord[]
+  carry: TranscriptCarry
+  /** True when the first non-empty line is a `session` header — a whole file start */
+  headerSeen: boolean
+  /** The first non-empty line, trimmed: the session header on a whole-file read */
+  headLine: string
+}
+
+/** First non-empty line of a transcript chunk, trimmed; '' when there is none */
+function headLineOf(text: string): string {
+  for (const line of text.split('\n')) {
     const trimmed = line.trim()
-    if (!trimmed) continue
+    if (trimmed) return trimmed
+  }
+  return ''
+}
+
+/**
+ * Scan transcript text into usage records, starting from `carry`'s attribution.
+ *
+ * `requireHeader` is the whole-file gate: the first line must be the
+ * `session` header Pi writes before anything else, which is what keeps
+ * unrelated `.jsonl` files inside the agent home out of the totals. An
+ * incremental read passes false — its first line is wherever the previous
+ * read stopped — and uses `headerSeen` instead to notice a file that was
+ * rewritten from scratch rather than appended to.
+ *
+ * `byteBase` is where this text starts in the file. An entry without an id is
+ * keyed by its line, and the line number here is relative to the chunk; with
+ * the base in the key the same line keeps one key across a chunked first read
+ * and every later incremental read, so the cross-file dedup never mistakes two
+ * different id-less entries for one.
+ */
+function scanTranscript(
+  text: string,
+  source: string,
+  carry: TranscriptCarry,
+  requireHeader: boolean,
+  byteBase = 0,
+): TranscriptScan | null {
+  const lines = text.split('\n')
+  const headLine = headLineOf(text)
+  let header: Record<string, unknown> | null = null
+  if (headLine) {
     try {
-      header = asRecord(JSON.parse(trimmed))
+      header = asRecord(JSON.parse(headLine))
     } catch {
       header = null // torn first line: not a readable session
     }
-    break
   }
-  if (!header || str(header.type) !== 'session') return null
+  const headerSeen = header != null && str(header.type) === 'session'
+  if (requireHeader && !headerSeen) return null
 
   const records: TranscriptRecord[] = []
   // The model that last answered in this transcript. Compaction and branch
   // summaries bill a generation but name no model, so this is their only
   // honest attribution.
-  let lastModel = ''
-  let lastProvider = ''
+  let lastModel = carry.lastModel
+  let lastProvider = carry.lastProvider
+  // A last line without a newline is the agent mid-write. The caller leaves it
+  // unconsumed so the next read picks it up whole, so it must not be parsed
+  // here either — a complete-looking JSON without its newline would otherwise
+  // be counted now and again next time.
+  const tornTail = !text.endsWith('\n')
 
   for (let index = 0; index < lines.length; index++) {
+    if (tornTail && index === lines.length - 1) break
     const trimmed = lines[index].trim()
     if (!trimmed) continue
     // Cheap pre-filter: only entries carrying usage, or a model switch, can
@@ -322,12 +380,12 @@ export function parseSessionTranscript(text: string, source = ''): TranscriptRec
     try {
       parsed = JSON.parse(trimmed)
     } catch {
-      continue // torn trailing line while the agent appends
+      continue // a torn line in the middle: the agent crashed mid-write once
     }
     const entry = asRecord(parsed)
     if (!entry) continue
     const type = str(entry.type)
-    const key = str(entry.id) || `${source}:line:${index}`
+    const key = str(entry.id) || `${source}:${byteBase}:line:${index}`
 
     if (type === 'model_change') {
       const model = str(entry.modelId) || str(entry.model)
@@ -377,7 +435,18 @@ export function parseSessionTranscript(text: string, source = ''): TranscriptRec
       })
     }
   }
-  return records
+  return { records, carry: { lastModel, lastProvider }, headerSeen, headLine }
+}
+
+/**
+ * Parse one whole Pi session transcript into usage records.
+ *
+ * Returns null when the file is not a Pi session (no `session` header on the
+ * first line). Exported for unit tests; the reader below is the only
+ * production caller, through {@link scanTranscript}.
+ */
+export function parseSessionTranscript(text: string, source = ''): TranscriptRecord[] | null {
+  return scanTranscript(text, source, { lastModel: '', lastProvider: '' }, true)?.records ?? null
 }
 
 /** Fold the flat records into `tokscale graph`-shaped contributions */
@@ -483,15 +552,177 @@ async function collectSessionFiles(root: string, depth = 0, out: string[] = []):
   return out
 }
 
-/** Whole transcript text, or null when the file cannot be read as one */
-async function readSessionText(path: string): Promise<string | null> {
+/** Transcript bytes in `[from, to)`, or null when the range cannot be read */
+async function readSessionText(path: string, from: number, to: number): Promise<string | null> {
+  let handle: Awaited<ReturnType<typeof open>> | null = null
   try {
-    const info = await stat(path)
-    if (!info.isFile() || info.size === 0 || info.size > MAX_FILE_BYTES) return null
-    return await readFile(path, 'utf8')
+    handle = await open(path, 'r')
+    const length = Math.max(0, to - from)
+    const buffer = Buffer.alloc(length)
+    let read = 0
+    while (read < length) {
+      // A short read is normal on a file another process is appending to; keep
+      // going until the range is covered or the file ends early.
+      const { bytesRead } = await handle.read(buffer, read, length - read, from + read)
+      if (bytesRead === 0) break
+      read += bytesRead
+    }
+    return buffer.toString('utf8', 0, read)
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => {})
+  }
+}
+
+/**
+ * Bytes of `text` up to and including its last newline: the part made of whole
+ * lines. A trailing line without a newline is the agent mid-write and is left
+ * for the next scan to read once it is complete.
+ */
+function consumedBytes(text: string): number {
+  const lastNewline = text.lastIndexOf('\n')
+  if (lastNewline < 0) return 0
+  return Buffer.byteLength(text, 'utf8') - Buffer.byteLength(text.slice(lastNewline + 1), 'utf8')
+}
+
+/** What one transcript file contributed at the last scan, and where its reading stopped */
+interface TranscriptFileState {
+  /** `other`: gated out by the session header; remembered so it is not re-read */
+  kind: 'session' | 'other'
+  size: number
+  mtimeMs: number
+  /** Byte offset just past the last whole line read; an append is read from here */
+  offset: number
+  /** The session header line as last read: an append keeps it, a rewrite replaces it */
+  headLine: string
+  records: TranscriptRecord[]
+  carry: TranscriptCarry
+}
+
+/** Per-path state for the lifetime of the main process (see the module doc) */
+const transcriptFiles = new Map<string, TranscriptFileState>()
+
+/** How far into a file to look for its header line when checking an append */
+const HEAD_PROBE_BYTES = 4096
+
+/** Forget every cached transcript. Tests call this between cases. */
+export function resetCindyUsageCache(): void {
+  transcriptFiles.clear()
+}
+
+/**
+ * Bring one transcript file's cached state up to date with the disk and
+ * return it, or null when the file contributes nothing (empty, too large,
+ * unreadable, or not a Pi session).
+ *
+ * Three outcomes: unchanged since last time (nothing is read), appended to
+ * (only the bytes past the cursor are read, and the attribution model carries
+ * over), or anything else — first sight, truncated, mtime gone backwards,
+ * a header line that differs from the cached one (the file was rewritten, and
+ * a longer rewrite would otherwise look like an append), tail that cannot be
+ * read as a continuation — which reads the whole file.
+ */
+async function readTranscriptFile(path: string): Promise<TranscriptFileState | null> {
+  let info: Awaited<ReturnType<typeof stat>>
+  try {
+    info = await stat(path)
   } catch {
     return null
   }
+  if (!info.isFile() || info.size === 0) return null
+  const cached = transcriptFiles.get(path)
+  // Past the size cap the file can no longer be read in full, but what was
+  // read before it grew past it is still true; keep it rather than blank the row.
+  if (info.size > MAX_FILE_BYTES) return cached ?? null
+  if (cached && info.size === cached.size && info.mtimeMs === cached.mtimeMs) return cached
+
+  if (cached && cached.kind === 'session' && info.size > cached.size && info.mtimeMs >= cached.mtimeMs) {
+    // The header line is the file's identity for this purpose: Pi appends
+    // below it and never touches it, while any rewrite starts with a new one.
+    // Probing it costs one small read and catches a rewrite that happens to
+    // be longer than the old file, which size alone would call an append.
+    const head = await readSessionText(path, 0, Math.min(info.size, HEAD_PROBE_BYTES))
+    // The byte before the cursor is the newline that ended the last consumed
+    // line. A rewrite that kept the header and happens not to land on a line
+    // boundary here is caught by this; one that does land on a boundary is
+    // indistinguishable from an append and is a documented blind spot.
+    const boundary = cached.offset > 0 ? await readSessionText(path, cached.offset - 1, cached.offset) : '\n'
+    if (head != null && headLineOf(head) === cached.headLine && boundary === '\n') {
+      const chunk = await readSessionText(path, cached.offset, info.size)
+      if (chunk != null) {
+        const scan = scanTranscript(chunk, path, cached.carry, false, cached.offset)
+        // A session header where an append was expected: rewritten as well
+        // (the probe above only sees the first 4 KB, this sees the chunk).
+        if (scan && !scan.headerSeen) {
+          const next: TranscriptFileState = {
+            kind: 'session',
+            size: info.size,
+            mtimeMs: info.mtimeMs,
+            offset: cached.offset + consumedBytes(chunk),
+            headLine: cached.headLine,
+            records: scan.records.length > 0 ? [...cached.records, ...scan.records] : cached.records,
+            carry: scan.carry,
+          }
+          transcriptFiles.set(path, next)
+          return next
+        }
+      }
+    }
+  }
+
+  // First read (or a rewrite): walk the file in chunks through the same
+  // scanning path an append uses, so a 50 MB transcript never has to exist as
+  // one string (whole-file reads pushed the main process to a gigabyte of
+  // working set that V8 then kept).
+  const walked = await walkWholeFile(path, info.size, info.mtimeMs)
+  if (walked == null) return cached ?? null
+  transcriptFiles.set(path, walked)
+  return walked
+}
+
+/** How much of a transcript to read at a time on a whole-file read */
+const WALK_CHUNK_BYTES = 4 * 1024 * 1024
+
+/**
+ * Read a whole transcript in chunks, scanning each with the state the previous
+ * chunk left behind. Returns the file's state, or null when it cannot be read.
+ * A line longer than one chunk is handled by doubling the chunk until the line
+ * ends (a prompt of a few MB is possible; Pi caps a line well below the file cap).
+ */
+async function walkWholeFile(
+  path: string,
+  size: number,
+  mtimeMs: number,
+): Promise<TranscriptFileState | null> {
+  const carry: TranscriptCarry = { lastModel: '', lastProvider: '' }
+  const records: TranscriptRecord[] = []
+  let offset = 0
+  let headLine = ''
+  let chunkBytes = WALK_CHUNK_BYTES
+  while (offset < size) {
+    const end = Math.min(size, offset + chunkBytes)
+    const chunk = await readSessionText(path, offset, end)
+    if (chunk == null) return null
+    const scan = scanTranscript(chunk, path, carry, offset === 0, offset)
+    if (!scan) {
+      return { kind: 'other', size, mtimeMs, offset: size, headLine: headLineOf(chunk), records: [], carry }
+    }
+    const consumed = consumedBytes(chunk)
+    if (consumed === 0) {
+      if (end >= size) break // torn trailing line: the next scan reads it once complete
+      // No whole line in this chunk: a line longer than the chunk. Read more
+      // of it before trying again rather than spinning on the same bytes.
+      chunkBytes *= 2
+      continue
+    }
+    if (offset === 0) headLine = scan.headLine
+    for (const record of scan.records) records.push(record)
+    carry.lastModel = scan.carry.lastModel
+    carry.lastProvider = scan.carry.lastProvider
+    offset += consumed
+  }
+  return { kind: 'session', size, mtimeMs, offset, headLine, records, carry }
 }
 
 /**
@@ -502,6 +733,11 @@ async function readSessionText(path: string): Promise<string | null> {
  * installed builds below it are resolved by `cindyBuilds`, so a machine running
  * both the domestic and the international build is read in full, each build into
  * its own client row.
+ *
+ * The payload is always the full history (that is what the graph merge and the
+ * history store expect); only the reading is incremental — see the module doc.
+ * A file that disappeared since the last scan is dropped from the cache, so
+ * its records leave the payload exactly as a full read would have left them.
  *
  * Best-effort by contract — a missing agent home, an unreadable file or a
  * transcript being appended mid-read must never affect the scan. Returns null
@@ -515,13 +751,13 @@ export async function readCindyUsage(appDataRoot: string): Promise<unknown | nul
     // domestic home is walked first (see `cindyBuilds`), so migrated history
     // stays on the row of the build that actually produced it.
     const seen = new Set<string>()
+    const visited = new Set<string>()
     for (const build of await cindyBuilds(appDataRoot)) {
       for (const file of await collectSessionFiles(build.agentHome)) {
-        const text = await readSessionText(file)
-        if (text == null) continue
-        const parsed = parseSessionTranscript(text, file)
-        if (!parsed) continue
-        for (const record of parsed) {
+        visited.add(file)
+        const state = await readTranscriptFile(file)
+        if (!state || state.kind !== 'session') continue
+        for (const record of state.records) {
           // Same generation replayed by a fork/clone of the session: keep the
           // first, drop the copy.
           if (seen.has(record.key)) continue
@@ -529,6 +765,9 @@ export async function readCindyUsage(appDataRoot: string): Promise<unknown | nul
           records.push({ ...record, clientId: build.client })
         }
       }
+    }
+    for (const path of transcriptFiles.keys()) {
+      if (!visited.has(path)) transcriptFiles.delete(path)
     }
     return records.length > 0 ? buildPayload(records) : null
   } catch {

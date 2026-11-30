@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { summarizeScan } from '@/lib/agent-usage'
-import { cindyBuilds, parseSessionTranscript, readCindyUsage } from './cindy-usage'
+import { cindyBuilds, parseSessionTranscript, readCindyUsage, resetCindyUsageCache } from './cindy-usage'
 
 /**
  * Cindy's reader has two contracts worth pinning down:
@@ -28,6 +28,8 @@ let dir = ''
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'coding-usage-cindy-'))
+  // The reader keeps per-file state across scans; every case starts cold.
+  resetCindyUsageCache()
 })
 
 afterEach(async () => {
@@ -362,5 +364,176 @@ describe('readCindyUsage', () => {
     expect(domestic.allTime.costUsd).toBeCloseTo(0.01, 6)
     expect(international.exists).toBe(false)
     expect(vm.allTimeTotal.tokens).toBe(77)
+  })
+})
+
+/**
+ * Incremental reads: after the first scan of a file, only the bytes past the
+ * last whole line are read again. These cases pin the three things that can go
+ * wrong with that — attribution state that must carry over, a torn trailing
+ * line that must wait, and every shape of "this is not an append" that must
+ * fall back to a whole read.
+ */
+describe('readCindyUsage incremental reads', () => {
+  /** A usage entry that names no model: attributed to the model that last answered */
+  function warm(id: string, cacheRead: number): unknown {
+    return {
+      type: 'usage',
+      id,
+      kind: 'cache_warm',
+      timestamp: new Date().toISOString(),
+      usage: { input: 0, output: 0, cacheRead, cacheWrite: 0, cost: { total: 0 } },
+    }
+  }
+
+  function tokensOf(payload: unknown): number {
+    const root = payload as { contributions: Array<{ totals: { tokens: number } }> }
+    return root.contributions.reduce((sum, c) => sum + c.totals.tokens, 0)
+  }
+
+  /** Bump the mtime so the reader sees the append as a change even within one clock tick */
+  async function append(path: string, text: string): Promise<void> {
+    await appendFile(path, text, 'utf8')
+    const later = new Date(Date.now() + 5000)
+    await utimes(path, later, later)
+  }
+
+  async function sessionFile(name: string, ...entries: unknown[]): Promise<string> {
+    const sessions = join(agentHome(dir), 'sessions')
+    await mkdir(sessions, { recursive: true })
+    const path = join(sessions, name)
+    await writeFile(path, jsonl(...entries), 'utf8')
+    return path
+  }
+
+  it('reads only the appended lines and keeps the attribution across scans', async () => {
+    const path = await sessionFile(
+      'chat.jsonl',
+      header('s1'),
+      { type: 'model_change', modelId: 'z-ai/glm-5.3-flash', provider: 'cindy' },
+      warm('u1', 1000),
+    )
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+
+    // Appended entries name no model; without the carried state they would
+    // land on "unknown".
+    await append(path, jsonl(warm('u2', 2000)))
+    const payload = await readCindyUsage(dir)
+    expect(tokensOf(payload)).toBe(3000)
+    const root = payload as { contributions: Array<{ clients: Array<Record<string, unknown>> }> }
+    // buildPayload normalizes the routing prefix and the channel id
+    expect(root.contributions[0].clients.map((c) => `${c.providerId}/${c.modelId}`)).toEqual(['zhipu/glm-5.3-flash'])
+  })
+
+  it('leaves a torn trailing line for the next scan and reads it once complete', async () => {
+    const path = await sessionFile('chat.jsonl', header('s1'), warm('u1', 1000))
+    // The agent is mid-write: no trailing newline, JSON not closed
+    await append(
+      path,
+      `{"type":"usage","id":"u2","kind":"cache_warm","timestamp":"${new Date().toISOString()}","usage":{"input":0,"output":0,"cacheRead":5000`,
+    )
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+
+    await append(path, ',"cacheWrite":0,"cost":{"total":0}}}\n')
+    expect(tokensOf(await readCindyUsage(dir))).toBe(6000)
+  })
+
+  it('reads the whole file again when it shrank', async () => {
+    const path = await sessionFile('chat.jsonl', header('s1'), warm('u1', 1000), warm('u2', 2000))
+    expect(tokensOf(await readCindyUsage(dir))).toBe(3000)
+
+    // Rotated/truncated: smaller than the cursor, so the cursor is meaningless
+    await writeFile(path, jsonl(header('s1'), warm('u1', 1000)), 'utf8')
+    const later = new Date(Date.now() + 5000)
+    await utimes(path, later, later)
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+  })
+
+  it('reads the whole file again when a fresh session header sits where an append was expected', async () => {
+    const path = await sessionFile('chat.jsonl', header('s1'), warm('u1', 1000))
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+
+    // Longer than before, so size alone says "appended" — but it opens with a
+    // new header: the file was rewritten, and u1 is gone from it.
+    await writeFile(path, jsonl(header('s2'), warm('v1', 7000), warm('v2', 700)), 'utf8')
+    const later = new Date(Date.now() + 5000)
+    await utimes(path, later, later)
+    const payload = await readCindyUsage(dir)
+    expect(tokensOf(payload)).toBe(7700)
+  })
+
+  it('forgets a transcript that disappeared between scans', async () => {
+    const keep = await sessionFile('keep.jsonl', header('s1'), warm('u1', 1000))
+    const gone = await sessionFile('gone.jsonl', header('s2'), warm('u2', 2000))
+    expect(tokensOf(await readCindyUsage(dir))).toBe(3000)
+
+    await rm(gone)
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+    expect(keep).toBeTruthy()
+  })
+
+  it('remembers a non-session file, and notices when it becomes a session', async () => {
+    const path = await sessionFile('export.jsonl', { type: 'export', usage: { input: 9999, output: 9999 } })
+    expect(await readCindyUsage(dir)).toBeNull()
+    // Unchanged: still nothing, served from the remembered verdict
+    expect(await readCindyUsage(dir)).toBeNull()
+
+    // Rewritten as a real session (larger, header first): must be picked up
+    await writeFile(path, jsonl(header('s1'), warm('u1', 1000)), 'utf8')
+    const later = new Date(Date.now() + 5000)
+    await utimes(path, later, later)
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+  })
+
+  /** A header whose bytes are stable across writes, for the rewrite cases */
+  const stableHeader = { type: 'session', version: 3, id: 's1', timestamp: '2026-01-01T00:00:00.000Z', cwd: 'D:\\repo' }
+
+  it('reads a transcript larger than one chunk with the attribution carried across the boundary', async () => {
+    // Every line is an id-less usage entry of ~1 KB: two chunks' line indices
+    // overlap by construction, so a key that forgot its chunk base would drop
+    // the second chunk's entries as duplicates of the first chunk's.
+    const dense = () =>
+      JSON.stringify({
+        type: 'usage',
+        kind: 'cache_warm',
+        timestamp: '2026-01-01T00:00:00.000Z',
+        usage: { input: 0, output: 0, cacheRead: 1, cacheWrite: 0, cost: { total: 0 } },
+        pad: 'x'.repeat(1000),
+      })
+    const lines: string[] = [JSON.stringify(stableHeader), JSON.stringify({ type: 'model_change', modelId: 'z-ai/glm-5.3-flash', provider: 'cindy' })]
+    for (let i = 0; i < 4200; i++) lines.push(dense())
+    const sessions = join(agentHome(dir), 'sessions')
+    await mkdir(sessions, { recursive: true })
+    await writeFile(join(sessions, 'big.jsonl'), lines.join('\n') + '\n', 'utf8')
+
+    const payload = await readCindyUsage(dir)
+    expect(tokensOf(payload)).toBe(4200)
+    const root = payload as { contributions: Array<{ clients: Array<Record<string, unknown>> }> }
+    expect(root.contributions[0].clients.map((c) => `${c.providerId}/${c.modelId}`)).toEqual(['zhipu/glm-5.3-flash'])
+  })
+
+  it('reads the whole file again when the mtime went backwards', async () => {
+    const path = await sessionFile('chat.jsonl', header('s1'), warm('u1', 1000))
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+
+    // Restored from a backup / clock corrected: an append stamped earlier than
+    // the cursor's mtime must not be trusted as "just appended".
+    await appendFile(path, jsonl(warm('u2', 2000)), 'utf8')
+    const earlier = new Date(Date.now() - 60_000)
+    await utimes(path, earlier, earlier)
+    expect(tokensOf(await readCindyUsage(dir))).toBe(3000)
+  })
+
+  it('reads the whole file again when a rewrite kept the header but moved the cursor off a line boundary', async () => {
+    const path = await sessionFile('chat.jsonl', stableHeader, warm('u1', 1000))
+    expect(tokensOf(await readCindyUsage(dir))).toBe(1000)
+
+    // Same header bytes, longer file: only the byte before the old cursor
+    // (now the middle of the padding line) betrays the rewrite.
+    const padding = JSON.stringify({ type: 'message', id: 'p', message: { role: 'user', content: 'y'.repeat(400) } })
+    await writeFile(path, jsonl(stableHeader, padding, warm('v1', 7000)), 'utf8')
+    const later = new Date(Date.now() + 5000)
+    await utimes(path, later, later)
+    expect(tokensOf(await readCindyUsage(dir))).toBe(7000)
   })
 })
