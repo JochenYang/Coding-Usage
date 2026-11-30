@@ -10,6 +10,16 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.11.3] - 2026-11-30
+
+### 中文
+- Cindy 的本地用量读取改为按文件增量：转录只追加不重写，首轮读过之后每轮只读新增的几 KB，不再把整个会话目录（本机 414 MB）重新读一遍解析。此前扫描周期缩短到 30 秒后，这一步会让主进程每半分钟短暂占满一个核、内存摆动几百 MB，表现为弹出灵动岛或刷新时整机卡一下
+- 修复托盘后台窗口在开发模式下无法自行关闭的问题（关窗定时器被 React StrictMode 的双重效应清掉，只能等 90 秒超时）；安装版不受影响
+
+### English
+- Cindy's local usage is now read incrementally per file: Pi transcripts are append-only, so after the first read each scan reads only the few new kilobytes instead of re-reading and parsing the whole agent home (414 MB here). With the scan cadence down to 30 s that step used to pin a main-process core and swing memory by hundreds of MB every half minute, felt as a system-wide hitch when the island popped or the page refreshed
+- Fixed the tray's background window failing to close itself in development mode (React StrictMode's double effect cleared the close timer, leaving the 90 s guard); installed builds were unaffected
+
 ## [v0.11.2] - 2026-11-29
 
 ### 中文
