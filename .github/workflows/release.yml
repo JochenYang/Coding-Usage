@@ -102,11 +102,12 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     name: build (macos)
     needs: prepare-release
-    # Pinned to the macos-14 image rather than macos-latest (= macos-15): the
-    # latest pool sat queued for 40+ minutes on 2026-11-30 and one run was
-    # preempted after 15 minutes. Same arm64 image family, so the x64 + arm64
-    # build below is unaffected; move back once the latest pool is calm.
-    runs-on: macos-14
+    # macos-latest is the only macOS pool this repository can use: on
+    # 2026-11-30 macos-14 resolved to 'macos-14-arm64-us-default', which GitHub
+    # cancelled immediately as unsupported ("The configuration ... is not
+    # supported"). The latest pool can sit queued for a long stretch at US
+    # morning peak — wait it out rather than pinning an older image.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
