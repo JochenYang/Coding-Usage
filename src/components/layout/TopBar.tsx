@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { EASE_OUT } from '@/lib/ease'
-import { Bell, Copy, Minus, Monitor, Moon, RefreshCw, Settings, Square, Sun, X } from 'lucide-react'
+import { Copy, Minus, Monitor, Moon, Settings, Square, Sun, X } from 'lucide-react'
 import { useTheme, type ThemeMode } from '../ThemeProvider'
 import { useThemeTransition } from '@/lib/hooks/use-theme-transition'
 import { LocaleSwitcher } from '../LocaleSwitcher'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../beui/select'
 import { Switch } from '../beui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '../beui/popover'
+import { RefreshButton } from '../beui/refresh-button'
+import { NotificationBell } from '../beui/notification-bell'
 import { AlertsPanel } from '../overview/AlertsPanel'
 import { Tooltip } from '../common/Tooltip'
 import { cn } from '@/lib/cn'
@@ -175,15 +177,13 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
         <LocaleSwitcher />
 
         <Tooltip text={t.header.refreshAll} side="bottom">
-          <button
-            type="button"
-            onClick={() => void refreshAll()}
-            disabled={refreshingAll}
+          <RefreshButton
+            onRefresh={refreshAll}
+            busy={refreshingAll}
             aria-label={t.header.refreshAll}
             className={GHOST_BTN}
-          >
-            <RefreshCw className={cn('h-4 w-4', refreshingAll && 'animate-spin')} />
-          </button>
+            iconClassName="h-4 w-4"
+          />
         </Tooltip>
 
         {/* Bell: hover previews recent notifications (Notification-Stack
@@ -211,19 +211,13 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
           sideOffset={10}
         >
           <PopoverTrigger>
-            <button
-              type="button"
+            <NotificationBell
+              count={unreadAlerts}
               onClick={() => onNavigate('alerts')}
               aria-label={t.topbar.notifications}
               className={cn(GHOST_BTN, 'relative')}
-            >
-              <Bell className="h-4 w-4" />
-              {unreadAlerts > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-semibold text-white tabular-nums">
-                  {unreadAlerts > 9 ? '9+' : unreadAlerts}
-                </span>
-              )}
-            </button>
+              iconClassName="h-4 w-4"
+            />
           </PopoverTrigger>
           <PopoverContent className="w-[26rem] max-w-none">
             {/* Panel chrome comes from the popover itself; strip the card look */}

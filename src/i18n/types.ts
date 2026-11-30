@@ -682,6 +682,8 @@ export interface Dict {
     appearance: string
     theme: string
     language: string
+    uiSounds: string
+    uiSoundsHint: string
     refresh: string
     refreshInterval: string
     data: string

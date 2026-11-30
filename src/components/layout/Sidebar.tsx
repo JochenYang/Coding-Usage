@@ -6,7 +6,6 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
   Settings,
   Share2,
   TrendingUp,
@@ -14,6 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { RefreshButton } from '@/components/beui/refresh-button'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { animate, motion, useMotionValue, useReducedMotion, useTransform, useVelocity } from 'motion/react'
 import { cn } from '@/lib/cn'
@@ -390,15 +390,17 @@ export function Sidebar({
             <div className="truncate text-xs font-medium text-foreground">{t.status.allNormal}</div>
             <div className="truncate text-[11px] text-subtle tabular-nums">{updatedLabel}</div>
           </div>
-          <button
-            type="button"
-            onClick={() => void refreshAll()}
-            disabled={refreshingAll}
+          {/* Same refresh control as the top bar so one action has one look;
+              silent because the top-bar button already chimes for the same
+              `refreshingAll` edge. */}
+          <RefreshButton
+            onRefresh={() => refreshAll()}
+            busy={refreshingAll}
+            sound={false}
             aria-label={t.header.refreshAll}
-            className="shrink-0 rounded-md p-1 text-subtle transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', refreshingAll && 'animate-spin')} />
-          </button>
+            iconClassName="h-3.5 w-3.5"
+            className="shrink-0 rounded-md p-1 text-subtle hover:bg-muted hover:text-foreground"
+          />
         </div>
       </div>
     </aside>

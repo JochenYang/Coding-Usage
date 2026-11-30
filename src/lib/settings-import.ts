@@ -110,6 +110,7 @@ export function mergeImportedSettings(current: Settings, imported: ImportedSetti
     displayCurrency: imported.displayCurrency ?? current.displayCurrency,
     usageDisplayMode: current.usageDisplayMode,
     desktopIsland: current.desktopIsland,
+    uiSounds: current.uiSounds,
     integrations: imported.integrations ?? current.integrations,
     alertThresholds: imported.alertThresholds ?? current.alertThresholds,
     // An export made before the order existed carries no list; keeping null

@@ -642,6 +642,8 @@ export const zhCN: Dict = {
     appearance: '外观',
     theme: '主题',
     language: '语言',
+    uiSounds: '界面音效',
+    uiSoundsHint: '复制成功、刷新完成、测试推送成功和新告警到达时播放一声提示音',
     refresh: '刷新',
     refreshInterval: '自动刷新间隔',
     data: '数据',

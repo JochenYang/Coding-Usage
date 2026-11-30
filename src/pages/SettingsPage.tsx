@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LocaleSwitcher } from '@/components/LocaleSwitcher'
+import { Switch } from '@/components/beui/switch'
 import {
   Select,
   SelectContent,
@@ -144,10 +145,13 @@ const SNAPSHOT_KEY = 'coding-usage.snapshots.v1'
 const THEME_MODES: ThemeMode[] = ['system', 'light', 'dark']
 
 /** Label + control row shared by every settings section */
-function SettingRow({ label, children }: { label: string; children: ReactNode }) {
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <span className="text-sm text-foreground">{label}</span>
+      <span className="text-sm text-foreground">
+        {label}
+        {hint && <span className="mt-0.5 block text-[11px] text-muted-foreground">{hint}</span>}
+      </span>
       {children}
     </div>
   )
@@ -351,6 +355,14 @@ export function SettingsPage({ className }: SettingsPageProps) {
 
         <SettingRow label={t.prefs.language}>
           <LocaleSwitcher />
+        </SettingRow>
+
+        <SettingRow label={t.prefs.uiSounds} hint={t.prefs.uiSoundsHint}>
+          <Switch
+            checked={settings.uiSounds}
+            ariaLabel={t.prefs.uiSounds}
+            onCheckedChange={(on) => updateSettings({ ...settings, uiSounds: on })}
+          />
         </SettingRow>
       </section>
 

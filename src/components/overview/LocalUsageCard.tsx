@@ -1,4 +1,4 @@
-import { ChevronRight, RefreshCw } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import type { AgentPeriodVM, AgentUsageVM } from '@/lib/agent-usage'
 import { formatAmount, formatAsOf, formatCompactValue } from '@/lib/format'
@@ -7,6 +7,7 @@ import { useTheme } from '@/components/ThemeProvider'
 import { useData } from '@/lib/data-context'
 import { EMPTY_SCAN_REASON, displayTokens } from '@/lib/agent-usage'
 import { Tooltip } from '@/components/common/Tooltip'
+import { RefreshButton } from '@/components/beui/refresh-button'
 import { useStripSvgTitle } from '@/lib/hooks/use-strip-svg-title'
 import { cn } from '@/lib/cn'
 import { agentMark } from './agent-brand'
@@ -131,14 +132,13 @@ export function LocalUsageCard({ usage, loading, onRefresh, className }: LocalUs
             </span>
           )}
           <Tooltip text={t.card.refresh}>
-            <button
-              type="button"
-              onClick={() => onRefresh()}
+            <RefreshButton
+              onRefresh={onRefresh}
+              busy={loading}
               aria-label={t.card.refresh}
               className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-            </button>
+              iconClassName="h-3.5 w-3.5"
+            />
           </Tooltip>
         </div>
       </div>

@@ -156,6 +156,8 @@ export interface Settings {
   usageDisplayMode: 'all' | 'no-cache'
   /** Pop alert islands as a system-level overlay above every app (desktop only) */
   desktopIsland: boolean
+  /** Play a short synthesized sound on completion feedback (copy / refresh / test push / new alert). Off by default. */
+  uiSounds: boolean
   integrations: IntegrationsSettings
   /** Alert engine thresholds (reset horizon / high-usage pct / per-currency low-balance floors) */
   alertThresholds: AlertThresholds

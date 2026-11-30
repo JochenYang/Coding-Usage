@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react'
 import type { ProviderConfig, ProviderDef, ProviderResult, Settings } from '../types'
 import { PROVIDERS } from '../providers/registry'
+import { setSoundEnabled } from '@/lib/sound'
 import {
   ENC_PREFIX,
   getProviderEntries,
@@ -573,6 +574,13 @@ export function DataProvider({
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
+
+  // The sound switch is module state (lib/sound) so a `sound.play()` from any
+  // handler obeys it without a context; mirror the setting into it on load
+  // and on every change. Off by default, so nothing sounds until opted in.
+  useEffect(() => {
+    setSoundEnabled(settings.uiSounds)
+  }, [settings.uiSounds])
 
   const refreshAll = useCallback(
     async (opts?: { silent?: boolean }) => {

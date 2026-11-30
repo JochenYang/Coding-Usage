@@ -1,4 +1,5 @@
-import { AlertCircle, Loader2, Plus, RefreshCw } from 'lucide-react'
+import { AlertCircle, Loader2, Plus } from 'lucide-react'
+import { RefreshButton } from '@/components/beui/refresh-button'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ProviderCard } from './ProviderCard'
 import { ProviderDrawer } from './ProviderDrawer'
@@ -148,15 +149,14 @@ export function AgentConfigSection({ className }: { className?: string }) {
           </div>
           {bridge && (
             <Tooltip text={t.agentConfig.reload}>
-              <button
-                type="button"
-                onClick={() => void reload(agent)}
-                disabled={loading}
+              {/* Same refresh control as the top bar so one action has one look. */}
+              <RefreshButton
+                onRefresh={() => reload(agent)}
+                busy={loading}
                 aria-label={t.agentConfig.reload}
-                className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-              </button>
+                iconClassName="h-3.5 w-3.5"
+                className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              />
             </Tooltip>
           )}
         </div>

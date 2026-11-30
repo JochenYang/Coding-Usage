@@ -669,6 +669,8 @@ export const enUS: Dict = {
     appearance: 'Appearance',
     theme: 'Theme',
     language: 'Language',
+    uiSounds: 'Interface sounds',
+    uiSoundsHint: 'Play a short sound when a copy, a refresh, a test push completes or a new alert arrives',
     refresh: 'Refresh',
     refreshInterval: 'Auto refresh interval',
     data: 'Data',

@@ -1,11 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { Check, ChevronRight, Eye, EyeOff, Loader2, Pencil, PlugZap, Trash2, X } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Pencil, PlugZap, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EASE_OUT } from '@/lib/ease'
 import { cn } from '@/lib/cn'
 import { useT } from '@/i18n/useT'
 import { Badge } from '@/components/common/Badge'
 import { Popconfirm } from '@/components/beui/popconfirm'
+import { StatusIcon } from '@/components/beui/status-icon'
 import type { AgentId, AgentModel, AgentProvider } from '@/lib/agent-config'
 
 export interface ProviderCardProps {
@@ -104,10 +105,14 @@ export function ProviderCard({
   const testGlyph = (model: AgentModel) => {
     const state = tests[model.alias]
     if (state?.phase === 'testing') {
-      return <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin text-muted-foreground" />
+      return <StatusIcon status="syncing" size={14} decorative className="mx-auto" />
     }
-    if (state?.phase === 'ok') return <Check className="mx-auto h-3.5 w-3.5 text-online" />
-    if (state?.phase === 'fail') return <X className="mx-auto h-3.5 w-3.5 text-danger" />
+    if (state?.phase === 'ok') {
+      return <StatusIcon status="success" size={14} decorative className="mx-auto" />
+    }
+    if (state?.phase === 'fail') {
+      return <StatusIcon status="error" size={14} decorative className="mx-auto" />
+    }
     // A plug reads as "connectivity" here; a link icon would suggest opening a
     // URL, and a play triangle says "run", which is vaguer than it needs to be.
     return <PlugZap className="mx-auto h-3.5 w-3.5 text-muted-foreground" />

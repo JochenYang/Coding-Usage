@@ -74,6 +74,7 @@ const DEFAULT_SETTINGS: Settings = {
   displayCurrency: 'CNY',
   usageDisplayMode: 'all',
   desktopIsland: true,
+  uiSounds: false,
   planOrder: [],
   subscriptionOrder: [],
   enabledSubscriptions: [],
@@ -286,6 +287,9 @@ function migrate(raw: unknown): LoadedSettings {
     displayCurrency: typeof obj.displayCurrency === 'string' ? obj.displayCurrency : 'CNY',
     usageDisplayMode: obj.usageDisplayMode === 'no-cache' ? 'no-cache' : 'all',
     desktopIsland: obj.desktopIsland !== false,
+    // Opt-in: a document saved before the field existed (or by a build that
+    // lacks it) must not start making sound.
+    uiSounds: obj.uiSounds === true,
     // A card order saved by another build may hold keys this one no longer
     // renders; keeping them is harmless (they are filtered out at render) and
     // lets the order survive a provider being removed and added back.

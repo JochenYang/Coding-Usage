@@ -26,6 +26,7 @@ const CURRENT: Settings = {
   displayCurrency: 'CNY',
   usageDisplayMode: 'all',
   desktopIsland: true,
+  uiSounds: false,
   planOrder: [],
   subscriptionOrder: [],
   enabledSubscriptions: ['codex'],

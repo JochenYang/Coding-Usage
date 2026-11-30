@@ -17,6 +17,8 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Switch } from '@/components/beui/switch'
 import { Popconfirm } from '@/components/beui/popconfirm'
+import { CopyButton } from '@/components/beui/copy-button'
+import { SendButton } from '@/components/beui/send-button'
 import { cn } from '@/lib/cn'
 import { useT } from '@/i18n/useT'
 import { useData } from '@/lib/data-context'
@@ -231,7 +233,6 @@ function WeixinChannelBlock({ onTest }: { onTest: (cred: WebhookCredential) => P
   // Raw failure detail of the last test send (for the copy button); the
   // visible note is the localized sentence wrapping this detail.
   const [testDetail, setTestDetail] = useState('')
-  const [copied, setCopied] = useState(false)
 
   // Resume an interrupted activation: the token persisted (QR step done) but
   // the bot was never messaged — or the page reloaded mid-wizard. Skipping
@@ -365,22 +366,12 @@ function WeixinChannelBlock({ onTest }: { onTest: (cred: WebhookCredential) => P
   const runTest = async () => {
     const cred = { token: intg.weixinBotToken, userId: intg.weixinBotUserId }
     setTest('sending')
-    setCopied(false)
     const res = await onTest(cred)
     const detail = res.ok ? '' : (res.error ?? `HTTP ${res.status}`)
     setTest(res.ok ? 'ok' : 'fail')
     setTestDetail(detail)
     setNote(res.ok ? '' : t.integrations.testFailed(detail))
     logPushAttempt('weixin', res.ok, res.ok ? undefined : detail)
-  }
-
-  const copyDetail = () => {
-    if (!testDetail) return
-    try {
-      void navigator.clipboard?.writeText(testDetail)?.then(() => setCopied(true))
-    } catch {
-      // clipboard unavailable — the detail stays visible for manual copying
-    }
   }
 
   return (
@@ -396,14 +387,15 @@ function WeixinChannelBlock({ onTest }: { onTest: (cred: WebhookCredential) => P
         <div className="flex shrink-0 items-center gap-2">
           {connected && (
             <>
-              <button
-                type="button"
-                onClick={() => void runTest()}
-                disabled={test === 'sending'}
-                className="rounded-lg border border-border px-2.5 py-1 text-[11px] hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {test === 'sending' ? t.integrations.testing : t.integrations.testPush}
-              </button>
+              {/* Same control as the other channels' test buttons. */}
+              <SendButton
+                state={test === 'sending' ? 'sending' : test === 'ok' ? 'sent' : 'idle'}
+                onSend={() => runTest()}
+                label={t.integrations.testPush}
+                sendingLabel={t.integrations.testing}
+                sentLabel={t.integrations.testOk}
+                className="shrink-0"
+              />
               <Popconfirm
                 title={t.integrations.wxDisconnectTitle}
                 description={t.integrations.wxDisconnectConfirm}
@@ -459,13 +451,12 @@ function WeixinChannelBlock({ onTest }: { onTest: (cred: WebhookCredential) => P
         <p className="mt-1.5 text-[11px] text-danger">
           {note}
           {test === 'fail' && testDetail && (
-            <button
-              type="button"
-              onClick={copyDetail}
-              className="ml-2 rounded border border-border px-1.5 py-px text-[10px] text-muted-foreground hover:bg-muted"
-            >
-              {copied ? t.integrations.copied : t.integrations.copyError}
-            </button>
+            <CopyButton
+              value={testDetail}
+              label={t.integrations.copyError}
+              copiedLabel={t.integrations.copied}
+              className="ml-2"
+            />
           )}
         </p>
       )}
@@ -720,15 +711,6 @@ export function IntegrationsPage({ className }: IntegrationsPageProps) {
     logPushAttempt(channel, res.ok, res.ok ? undefined : detail)
   }
 
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const copyText = (text: string, key: string) => {
-    try {
-      void navigator.clipboard?.writeText(text)?.then(() => setCopiedKey(key))
-    } catch {
-      // clipboard unavailable — the detail stays visible for manual copying
-    }
-  }
-
   const renderChannel = (ch: (typeof CHANNELS)[number]) => {
     const test = tests[ch.id] ?? { state: 'idle' as TestState, detail: '' }
     return (
@@ -741,14 +723,14 @@ export function IntegrationsPage({ className }: IntegrationsPageProps) {
             <div className="text-sm font-medium text-foreground">{ch.name(t)}</div>
             <p className="mt-0.5 text-[11px] leading-relaxed text-subtle">{ch.hint(t)}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void sendTest(ch.id)}
-            disabled={test.state === 'sending'}
-            className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[11px] hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {test.state === 'sending' ? t.integrations.testing : t.integrations.testPush}
-          </button>
+          <SendButton
+            state={test.state === 'sending' ? 'sending' : test.state === 'ok' ? 'sent' : 'idle'}
+            onSend={() => sendTest(ch.id)}
+            label={t.integrations.testPush}
+            sendingLabel={t.integrations.testing}
+            sentLabel={t.integrations.testOk}
+            className="shrink-0"
+          />
         </div>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
           {ch.fields(t).map((f) => (
@@ -760,7 +742,6 @@ export function IntegrationsPage({ className }: IntegrationsPageProps) {
                 onChange={(e) => {
                   setDrafts((d) => ({ ...d, [f.key]: e.target.value }))
                   setDirty(true)
-                  setCopiedKey(null)
                   setTests((s) => ({ ...s, [ch.id]: { state: 'idle', detail: '' } }))
                 }}
                 placeholder={f.placeholder}
@@ -776,13 +757,12 @@ export function IntegrationsPage({ className }: IntegrationsPageProps) {
           <p className="mt-1.5 text-[11px] text-danger">
             {t.integrations.testFailed(test.detail)}
             {test.detail && (
-              <button
-                type="button"
-                onClick={() => copyText(test.detail, ch.id)}
-                className="ml-2 rounded border border-border px-1.5 py-px text-[10px] text-muted-foreground hover:bg-muted"
-              >
-                {copiedKey === ch.id ? t.integrations.copied : t.integrations.copyError}
-              </button>
+              <CopyButton
+                value={test.detail}
+                label={t.integrations.copyError}
+                copiedLabel={t.integrations.copied}
+                className="ml-2"
+              />
             )}
           </p>
         )}

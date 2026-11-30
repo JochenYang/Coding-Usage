@@ -7,6 +7,7 @@ import { useData } from '@/lib/data-context'
 import { useT } from '@/i18n/useT'
 import { useView } from '@/lib/router'
 import { cn } from '@/lib/cn'
+import { notifySound } from '@/lib/sound'
 import { DynamicIsland, DynamicIslandView } from '@/components/beui/dynamic-island'
 
 /**
@@ -113,6 +114,10 @@ export function AlertIsland() {
     prevRef.current = new Map(alerts.map((a) => [a.id, a.resolved === true]))
     const fresh = newAlertsFor(prev, alerts)
     if (fresh.length === 0) return
+    // One chime per batch, whatever surface shows it. Gated by the app-wide
+    // sound switch inside `play()`; a first launch with a backlog of live
+    // alerts counts as one batch too.
+    notifySound.play()
     if (overlayOn) {
       void window.desktopBridge?.islandShow(fresh)
       return

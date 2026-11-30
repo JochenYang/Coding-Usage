@@ -46,6 +46,9 @@ src/
     LocaleSwitcher.tsx    # 语言切换
   providers/              # Provider 适配器（registry.ts 汇总 19 家；双站账号独立的每站一个）
   lib/                    # 视图模型、存储、查询、告警、趋势、价格、快照等纯逻辑
+  lib/sound/              # 界面音效（beui 移植的 Web Audio 合成引擎）：一个共享 AudioContext，
+                          # 由 settings.uiSounds（默认关）门控；只接复制成功 / 刷新完成 / 测试推送
+                          # 成功 / 新告警四个完成事件，开关关着时不创建 context
   i18n/                   # zh-CN / en-US 词典 + LocaleProvider + useT
 ```
 
