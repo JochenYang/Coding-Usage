@@ -208,9 +208,14 @@ let connectInFlight = false
  *
  * The window keeps waiting after an incomplete pair: closing it on the first
  * ticket would end the flow while the account cookie is still in flight.
+ *
+ * `backgroundColor` is what the window shows while the console page loads: the
+ * caller passes the app's theme background so a light-theme user does not get
+ * a dark blank first.
  */
 export function connectAlibabaConsole(
   parent: BrowserWindow | null,
+  backgroundColor: string,
   target: ConsoleTarget = 'coding',
 ): Promise<ConnectResult> {
   if (connectInFlight) return Promise.resolve({ ok: false, reason: 'busy' })
@@ -279,7 +284,7 @@ export function connectAlibabaConsole(
         modal: false,
         autoHideMenuBar: true,
         title: 'Alibaba Cloud',
-        backgroundColor: '#0b0b12',
+        backgroundColor,
         webPreferences: {
           // No preload: this window is a plain third-party page and must never
           // reach our IPC surface.

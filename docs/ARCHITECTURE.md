@@ -137,6 +137,8 @@ electron/
   background.ts           # 无窗口时定时开一个隐藏窗口跑一轮刷新/告警/推送，跑完销毁
   settings-mirror.ts      # 设置镜像 settings-backup.json 的唯一读写口：排队执行、整体替换、
                           # 被其他进程占用时重试；启动恢复与后台刷新间隔都经它读
+  tray-prefs.ts           # 托盘偏好（locale/theme）的校验与双语词条、tray-prefs.json 读写、
+                          # 主窗口底色按主题解析（与页面 --color-background 一致，测试钉住）
   weixin-ilink.ts / weixin-session.ts
                           # 微信 iLink 机器人协议客户端（无公开文档，2026-09 逆向）：登录二维码、
                           # 激活长轮询与发送；session 保活镜像 ZCode 的 getupdates 常驻约定，
@@ -281,8 +283,12 @@ electron/
    而不是隐藏；托盘、`second-instance`、灵动岛点击都会重建窗口并恢复上次的位置
    （如果保存的矩形已不在任何显示器上，则丢弃并居中）。托盘菜单的文案跟随界面语言、
    原生深浅色跟随应用主题：渲染层在 locale/theme 变化时经 `prefs:tray-sync` 推送
-   （`electron/tray-prefs.ts` 校验与双语词条），主进程据此重建菜单并设置
-   `nativeTheme.themeSource`；首次推送到达前用系统 locale 猜测、按深色兜底。无窗口期间，主进程按
+   （`electron/tray-prefs.ts` 校验、双语词条与 `tray-prefs.json` 读写），主进程据此重建菜单、
+   设置 `nativeTheme.themeSource`、更新主窗口底色并把偏好写回 userData；启动时在建窗前读回
+   上次推送，没有记录才用系统 locale 猜测、按深色兜底。主窗口与阿里云登录窗的 `backgroundColor`
+   都按该主题解析（`system` 模式看 `nativeTheme.shouldUseDarkColors`，并随其 `updated` 事件重算）：
+   它是 `show()` 到渲染器首个合成帧之间露出的底色，必须等于页面的 `--color-background`（测试钉住），
+   否则浅色用户每次启动先看到深色空窗。无窗口期间，主进程按
    `max(autoRefreshMin, 1 分钟)` 定时开一个**隐藏窗口**（`#/background`）跑一轮完整的刷新、告警推导、
    推送与快照，页面回报 `background:done` 后立即销毁，超时 90 秒兜底。这样所有状态
    （已读、推送冷却、推送日志、趋势快照、日归档）仍在渲染层那一份 localStorage 里，

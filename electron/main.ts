@@ -20,7 +20,15 @@ import {
 import { autoUpdater } from 'electron-updater'
 import { readSettingsMirror, writeSettingsMirror } from './settings-mirror'
 import { Background } from './background'
-import { guessLocale, mergeTrayPrefs, TRAY_LABELS, type TrayPrefs } from './tray-prefs'
+import {
+  guessLocale,
+  loadTrayPrefs,
+  mergeTrayPrefs,
+  resolveWindowBackground,
+  saveTrayPrefs,
+  TRAY_LABELS,
+  type TrayPrefs,
+} from './tray-prefs'
 import { fetchClaudeUsage, fetchGeminiUsage, type QuotaOutcome } from './subscription-quotas'
 import { fetchGrokUsage } from './grok-usage'
 import { qoderStoreBody, readQoderQuota, type QoderQuotaOutcome } from './qoder-quota'
@@ -267,7 +275,10 @@ function createWindow(): void {
     height: restored?.height ?? 800,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#0b0b12',
+    // The renderer's first frame already carries the right theme; this colour
+    // is only what the window shows until that frame lands — so it must be the
+    // same theme's page background, read from the prefs the last session left.
+    backgroundColor: windowBackground(),
     show: false,
     autoHideMenuBar: true,
     // Frameless-style integrated title bar (VS Code style): the native chrome
@@ -336,7 +347,8 @@ function createWindow(): void {
     }
   })
 
-  // Dark background + delayed show prevents the white flash on startup
+  // Theme-matched background + delayed show: the window never appears as a
+  // blank surface of the wrong theme (see windowBackground below)
   win.once('ready-to-show', () => win.show())
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
@@ -348,9 +360,21 @@ function createWindow(): void {
   }
 }
 
-// Tray-menu prefs converge on the renderer's first `prefs:tray-sync` push.
-// The theme default mirrors ThemeProvider's no-record fallback (dark).
+// Tray-menu prefs start from the last session's push (`tray-prefs.json`, read
+// in whenReady) and converge on the renderer's first `prefs:tray-sync` push.
+// The defaults mirror ThemeProvider's / LocaleProvider's no-record fallbacks.
 let trayPrefs: TrayPrefs = { locale: guessLocale(app.getLocale()), theme: 'dark' }
+
+/** Window base colour for the current theme; see WINDOW_BACKGROUND in tray-prefs.ts. */
+function windowBackground(): string {
+  return resolveWindowBackground(trayPrefs.theme, nativeTheme.shouldUseDarkColors)
+}
+
+/** Re-applies the base colour to the live window after a theme change. */
+function applyWindowBackground(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.setBackgroundColor(windowBackground())
+}
 
 /** Rebuild the tray context menu from the current prefs (labels follow locale). */
 function rebuildTrayMenu(): void {
@@ -1324,9 +1348,14 @@ function registerIpc(): void {
   // untouched, so the renderer's matchMedia-based system detection keeps
   // reading the real OS preference instead of an overridden one.
   ipcMain.handle('prefs:tray-sync', (_event, patch: unknown): void => {
-    trayPrefs = mergeTrayPrefs(trayPrefs, patch)
+    const next = mergeTrayPrefs(trayPrefs, patch)
+    const changed = next.theme !== trayPrefs.theme || next.locale !== trayPrefs.locale
+    trayPrefs = next
     nativeTheme.themeSource = trayPrefs.theme
     rebuildTrayMenu()
+    if (!changed) return
+    applyWindowBackground()
+    void saveTrayPrefs(app.getPath('userData'), trayPrefs).catch(() => {})
   })
 
   // Open an external URL in the system browser. The URL must be https —
@@ -1558,7 +1587,7 @@ function registerIpc(): void {
       target?: unknown,
     ): Promise<{ ok: boolean; reason?: string; detail?: string }> => {
       const console = target === 'qwen' || target === 'token' ? target : 'coding'
-      const result = await connectAlibabaConsole(mainWindow, console)
+      const result = await connectAlibabaConsole(mainWindow, windowBackground(), console)
       if (result.ok) clearAlibabaQuotaCache()
       return result
     },
@@ -2021,8 +2050,17 @@ if (!gotSingleInstanceLock) {
     await initQuotaStore(app.getPath('userData'))
     initPastedRequests(app.getPath('userData'))
     initOpendesignStore(app.getPath('userData'))
+    // The first window's base colour and the tray labels need the last
+    // theme/locale before any window exists: the renderer's push only arrives
+    // once that window has loaded.
+    trayPrefs = await loadTrayPrefs(app.getPath('userData'), trayPrefs)
     await loadWindowState()
     registerIpc()
+    // OS theme flipped while in 'system' mode: the renderer re-resolves its dark
+    // class on this same change, so the window's base colour follows it here.
+    nativeTheme.on('updated', () => {
+      if (trayPrefs.theme === 'system') applyWindowBackground()
+    })
     createWindow()
     createTray()
     setupAutoUpdater()
