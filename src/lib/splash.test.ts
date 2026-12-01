@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_SPLASH_MS, splashRevealDelay } from './splash'
+import { MIN_SPLASH_MS, skipSplashFor, splashRevealDelay } from './splash'
+
+describe('skipSplashFor', () => {
+  it('keeps the splash for a cold launch of the main window', () => {
+    expect(skipSplashFor('', '')).toBe(false)
+    expect(skipSplashFor('', '#/plans')).toBe(false)
+  })
+
+  it('drops it for the overlay routes', () => {
+    expect(skipSplashFor('', '#/island')).toBe(true)
+    expect(skipSplashFor('', '#/background')).toBe(true)
+  })
+
+  it('drops it for windows the main process rebuilt (?splash=0)', () => {
+    expect(skipSplashFor('?splash=0', '')).toBe(true)
+    expect(skipSplashFor('?splash=0', '#/plans')).toBe(true)
+    expect(skipSplashFor('?splash=1', '')).toBe(false)
+  })
+})
 
 describe('splashRevealDelay', () => {
   it('holds the full minimum when the app mounts instantly', () => {

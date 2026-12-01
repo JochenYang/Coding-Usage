@@ -152,8 +152,8 @@ let lastUpdateVersion: string | null = null
 
 function showMainWindow(): void {
   const win = mainWindow
-  // Closed to the tray: the window was destroyed, so bring a fresh one up. The
-  // page reloads and reads its state back from disk.
+  // No live window: the first launch, or one that was destroyed. Bring a fresh
+  // one up; the page loads and reads its state back from disk.
   if (!win || win.isDestroyed()) {
     // A background cycle may be running: its page would fetch and push the same
     // accounts a second time, and its settings snapshot is older than the one
@@ -170,19 +170,19 @@ function showMainWindow(): void {
 }
 
 /**
- * Closing to the tray, not hiding: a hidden Chromium renderer keeps about
- * 115 MB resident whether or not anyone can see it, and the background engine
- * keeps refreshes and alerts flowing meanwhile.
+ * Closing to the tray hides the window and keeps its renderer: reopening from
+ * the tray is then immediate — no reload, no blank first frame. The hidden page
+ * keeps refreshing on its own interval (Chromium throttles a page hidden for
+ * over five minutes to one timer per minute, which leaves any interval ≥ 1 min
+ * intact), so alerts and pushes keep flowing and the background cycle engine
+ * stays stood down. The trade is ~110 MB resident while in the tray against a
+ * cold renderer, a blank window and a per-minute ~115 MB cycle window before.
  */
 function closeToTray(): void {
   const win = mainWindow
   if (!win || win.isDestroyed()) return
   rememberBounds(win)
-  mainWindow = null
-  win.destroy()
-  // Nothing refreshes while the window is gone: hand the work to the hidden
-  // cycle window until a window exists again.
-  void background?.reschedule()
+  win.hide()
 }
 
 /** Saves the rectangle a restored window should take. */
@@ -266,8 +266,15 @@ function applyCsp(): void {
   })
 }
 
+// Only the process's first window is a cold launch. One rebuilt later (after an
+// unexpected destroy) must open straight into the UI: it loads with
+// ?splash=0 and the renderer drops the startup splash (src/lib/splash.ts).
+let windowBuilt = false
+
 function createWindow(): void {
   const restored = usableBounds()
+  const coldLaunch = !windowBuilt
+  windowBuilt = true
   const win = new BrowserWindow({
     x: restored?.x,
     y: restored?.y,
@@ -353,10 +360,10 @@ function createWindow(): void {
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
     // Dev mode: served by the electron-vite renderer dev server (HMR enabled)
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+    void win.loadURL(coldLaunch ? process.env.ELECTRON_RENDERER_URL : `${process.env.ELECTRON_RENDERER_URL}?splash=0`)
   } else {
     // Packaged: main.cjs sits in dist-electron/, renderer bundle in dist/
-    void win.loadFile(join(__dirname, '../dist/index.html'))
+    void win.loadFile(join(__dirname, '../dist/index.html'), coldLaunch ? undefined : { query: { splash: '0' } })
   }
 }
 

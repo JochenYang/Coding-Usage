@@ -1,8 +1,10 @@
 /**
- * Startup splash: `#splash` in index.html is the window's first paint, before
- * React. The window is shown on `ready-to-show` with a theme-matched background
- * (electron/main.ts), so the sequence the user sees is: base colour → this
- * splash → the app crossfading in.
+ * Startup splash: `#splash` in index.html is the first window's first paint,
+ * before React — a cold-launch moment only. The window is shown on
+ * `ready-to-show` with a theme-matched background (electron/main.ts), so the
+ * sequence the user sees is: base colour → this splash → the app crossfading in.
+ * Windows rebuilt later in the same process (after a destroy) load with
+ * `?splash=0` and skip it (`skipSplashFor`), opening straight into the UI.
  *
  * The reveal is driven from the renderer. `scheduleSplashReveal` (App's first
  * effect) holds the splash until MIN_SPLASH_MS after page load so its entrance
@@ -25,10 +27,12 @@ export function splashRevealDelay(elapsedMs: number): number {
   return Math.max(0, MIN_SPLASH_MS - elapsedMs)
 }
 
-/** The island overlay and the hidden cycle window load this bundle without the splash. */
-export function isOverlayRoute(): boolean {
-  const hash = window.location.hash
-  return hash.startsWith('#/island') || hash.startsWith('#/background')
+/** The island overlay and the hidden cycle window load this bundle without the splash;
+ * so does any window the main process rebuilt after its first one (`?splash=0`) —
+ * those must open straight into the UI. */
+export function skipSplashFor(search: string, hash: string): boolean {
+  if (hash.startsWith('#/island') || hash.startsWith('#/background')) return true
+  return new URLSearchParams(search).get('splash') === '0'
 }
 
 export function revealSplash(): void {

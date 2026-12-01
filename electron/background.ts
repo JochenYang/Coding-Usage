@@ -5,15 +5,16 @@ import { readSettingsMirror } from './settings-mirror'
 const CYCLE_TIMEOUT_MS = 90_000
 
 /**
- * Runs a refresh cycle — accounts, alerts, pushes, snapshots — while no window is
- * open, in a hidden window that exists only for that cycle.
+ * Runs a refresh cycle — accounts, alerts, pushes, snapshots — while no window
+ * exists at all, in a hidden window that exists only for that cycle.
  *
- * Closing to the tray destroys the main window because a hidden Chromium renderer
- * holds about 115 MB whether or not anyone is looking at it. The work it was
- * doing still has to happen, and the cheapest correct way to keep it is to let
- * the renderer do it: the shell opens a hidden window on the app's own bundle,
- * the page runs the same refresh/alert/push code it runs when visible, reports
- * `background:done`, and the window is destroyed.
+ * The main window is hidden, not destroyed, while in the tray and refreshes on
+ * its own, so this engine is the fallback for the rare state without a window:
+ * before the first one, or after an unexpected destroy. The cheapest correct way
+ * to keep the work going is still to let the renderer do it: the shell opens a
+ * hidden window on the app's own bundle, the page runs the same
+ * refresh/alert/push code it runs when visible, reports `background:done`, and
+ * the window is destroyed.
  *
  * Reimplementing that work in the main process was tried and rejected: it means
  * a second alert store, a second push cooldown, a second push log and a second
@@ -91,8 +92,9 @@ export class Background {
   private schedule(): void {
     this.clearTimer()
     if (this.stopped) return
-    // A window of its own refreshes the data; when it closes, closeToTray calls
-    // reschedule and the cycles start again.
+    // A window of its own refreshes the data — the main window stays alive
+    // (hidden) while in the tray — so cycles only run while no window exists
+    // at all: before the first one, or after one was destroyed.
     if (this.options.hasMainWindow()) return
     if (this.minutes <= 0) return
     this.timer = setTimeout(() => this.runCycle(), this.minutes * 60_000)

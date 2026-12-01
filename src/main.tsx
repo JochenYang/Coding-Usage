@@ -4,15 +4,16 @@ import './index.css'
 import App from './App'
 import { LocaleProvider, dictFor, loadInitialLocale } from './i18n/LocaleProvider'
 import { ThemeProvider } from './components/ThemeProvider'
-import { armSplashFallback, isOverlayRoute } from './lib/splash'
+import { armSplashFallback, skipSplashFor } from './lib/splash'
 
-// The static splash in index.html is the main window's first paint. The island
-// overlay and the hidden cycle window load this same bundle and must render
-// unobstructed: drop the splash and reveal before anything paints. The main
-// window instead arms the fallback that uncovers it if the bundle throws, and
-// fills in the slogan in the stored locale — the splash is static HTML, so the
-// dictionary can only reach it from here, before the window is ever shown.
-if (isOverlayRoute()) {
+// The static splash in index.html is the cold launch's first paint. The island
+// overlay and the hidden cycle window load this same bundle, and a window rebuilt
+// after a destroy loads it with ?splash=0: all of them must render unobstructed —
+// drop the splash and reveal before anything paints. A cold launch instead arms
+// the fallback that uncovers it if the bundle throws, and fills in the slogan in
+// the stored locale — the splash is static HTML, so the dictionary can only reach
+// it from here, before the window is ever shown.
+if (skipSplashFor(window.location.search, window.location.hash)) {
   document.getElementById('splash')?.remove()
   document.documentElement.classList.add('app-ready')
 } else {

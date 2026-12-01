@@ -10,6 +10,16 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [Unreleased]
+
+### 中文
+- 关闭到托盘改为隐藏窗口而不是销毁：从托盘点开、或在托盘时再次启动，都即时显示已加载好的界面，不再重载、不再先出现空白窗口；代价是托盘期间常驻内存增加约 110 MB
+- 启动画面只在冷启动（本次运行的第一个窗口）出现，之后重建的窗口直接进入界面
+
+### English
+- Closing to the tray now hides the window instead of destroying it: reopening from the tray, or launching again while it sits there, shows the already-loaded UI immediately — no reload, no blank window first; the trade is about 110 MB more resident memory while in the tray
+- The startup splash only plays on a cold launch (the first window of this run); windows rebuilt later open straight into the UI
+
 ## [v0.11.5] - 2026-12-01
 
 ### 中文
