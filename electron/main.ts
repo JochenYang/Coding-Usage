@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, writeFile, type FileHandle } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -808,16 +808,38 @@ function pricingCacheCandidates(): string[] {
   return dirs
 }
 
-async function readPricingCache(): Promise<{ timestamp: number; data: unknown } | null> {
+/**
+ * The cache's `timestamp` (seconds), or null when no candidate file has one.
+ * Only the file head is read: the catalog is ~3.8 MB and the check runs every
+ * minute, and parsing the whole map for one number cost a ~40 MB heap spike
+ * each time. Falls back to a full parse when the head does not carry the
+ * field, so a format change upstream degrades to the old cost, not to a miss.
+ */
+async function readPricingCacheTimestamp(): Promise<number | null> {
+  const headBytes = 4096
   for (const dir of pricingCacheCandidates()) {
+    let handle: FileHandle | null = null
     try {
+      handle = await open(join(dir, PRICING_CACHE_FILENAME), 'r')
+      const buffer = Buffer.alloc(headBytes)
+      const { bytesRead } = await handle.read(buffer, 0, headBytes, 0)
+      const head = buffer.subarray(0, bytesRead).toString('utf8')
+      // Both keys the freshness check needs: a timestamp, and a catalog behind it.
+      // Anchored at the object start: this app always writes `{"timestamp":N,"data":…}`,
+      // so any other layout — including a nested `timestamp` inside `data` — falls
+      // through to the full parse instead of being read as the top-level one.
+      const inHead = /^\s*\{\s*"timestamp"\s*:\s*(\d+)/.exec(head)
+      if (inHead && /"data"\s*:/.test(head)) return Number(inHead[1])
+      // Not in the head: the layout changed — parse it all and keep the old rule.
       const parsed = JSON.parse(await readFile(join(dir, PRICING_CACHE_FILENAME), 'utf8')) as {
         timestamp?: unknown
         data?: unknown
       }
-      if (typeof parsed.timestamp === 'number' && parsed.data != null) return parsed as { timestamp: number; data: unknown }
+      if (typeof parsed.timestamp === 'number' && parsed.data != null) return parsed.timestamp
     } catch {
       // miss or corrupt — try the next location
+    } finally {
+      await handle?.close().catch(() => {})
     }
   }
   return null
@@ -840,13 +862,12 @@ async function fetchLiteLlmPricing(): Promise<unknown | null> {
 
 /**
  * How often {@link ensurePricingCache} looks at the on-disk cache at all. The
- * check reads and parses the whole ~4 MB LiteLLM file just to look at one
- * timestamp, and the local scan now runs at the auto-refresh interval (15–30 s
- * at the low end), so the check itself is rate-limited. A skipped check only
- * delays a stale rewrite by at most this long against a one-hour TTL — and
- * that delay is also how long tokscale may be left probing GitHub on its own
- * (where that is blocked, every scan pays the probe's timeout), so it is kept
- * to one minute rather than the five the parse cost alone would allow.
+ * check reads the file head ({@link readPricingCacheTimestamp}), and the local
+ * scan runs at the auto-refresh interval (15–30 s at the low end), so the disk
+ * read is rate-limited. A skipped check only delays a stale rewrite by at most
+ * this long against a one-hour TTL — and that delay is also how long tokscale
+ * may be left probing GitHub on its own (where that is blocked, every scan pays
+ * the probe's timeout), so it is kept to one minute.
  */
 const PRICING_CHECK_MIN_MS = 60_000
 let pricingCheckedAt = 0
@@ -860,9 +881,9 @@ async function ensurePricingCache(): Promise<void> {
   if (Date.now() - pricingCheckedAt < PRICING_CHECK_MIN_MS) return
   pricingCheckedAt = Date.now()
   try {
-    const cached = await readPricingCache()
+    const cachedAt = await readPricingCacheTimestamp()
     const nowSecs = Math.floor(Date.now() / 1000)
-    if (cached && nowSecs - cached.timestamp < PRICING_CACHE_TTL_SECS) return
+    if (cachedAt != null && nowSecs - cachedAt < PRICING_CACHE_TTL_SECS) return
     const data = await fetchLiteLlmPricing()
     if (data == null) return
     const content = JSON.stringify({ timestamp: nowSecs, data })
@@ -922,31 +943,22 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
   // overlap the cloud sync). Apart from Trae, each is skipped when tokscale
   // already reports that client, which it would once upstream
   // support lands — merging both would double count the same generations.
-  const reads: Array<Promise<LocalAgentPayload | null>> = [
+  // The two heaviest readers decode hundreds of MB of transcripts (DSH: every
+  // zstd frame; Cindy: ~400 MB of JSONL on the first scan). They run one after
+  // the other instead of alongside each other: concurrent native buffers set
+  // the process's allocation high-water for the rest of the session, and the
+  // allocator keeps that peak resident (measured: ~700 MB vs ~500 MB). The
+  // light readers below still overlap with them.
+  const heavy = {
     // DSH is read natively (see dsh-usage.ts): tokscale's DSH reader drops a
     // whole transcript on one bad event, silently — on this machine that hid a
     // 1.26 B-token session, a third of the agent's usage. `dsh` is therefore no
     // longer in TOKSCALE_CLIENTS, which is why this payload is merged even when
     // a scan does report the client (a stale tokscale would double count).
-    readDshUsage(homedir()).then((payload) =>
-      payload == null ? null : { client: 'dsh', payload, mergeAlways: true },
-    ),
-    readMiniMaxCodeUsage(homedir()).then((payload) => (payload == null ? null : { client: 'mcode', payload })),
-    // One read covers all three Antigravity flavours; the payload carries its
-    // own `antigravity-ide` / `antigravity` / `antigravity-cli` client rows. The
-    // `client` here is only the "does tokscale already report this?" key, and
-    // none of the three ids is in TOKSCALE_CLIENTS, so the payload merges whole.
-    readAntigravityUsage(homedir()).then((scan) =>
-      scan.payload == null ? null : { client: 'antigravity', payload: scan.payload, commit: scan.commit },
-    ),
-    readCodeBuddyUsage(homedir()).then((payload) =>
-      // Merged unconditionally: tokscale's CodeBuddy reader scans the CLI
-      // transcripts under `~/.codebuddy/projects`, while this reader covers the
-      // CN IDE's own store under `%LOCALAPPDATA%/CodeBuddyExtension` — two
-      // disjoint origins, so a user running both the CLI and the IDE was losing
-      // the IDE half entirely under the old "skip when tokscale reports it" rule.
-      payload == null ? null : { client: 'codebuddy', payload, mergeAlways: true },
-    ),
+    dsh: () =>
+      readDshUsage(homedir()).then((payload) =>
+        payload == null ? null : { client: 'dsh', payload, mergeAlways: true },
+      ),
     // Cindy runs Pi on its own agent home (`%APPDATA%/Cindy/pi-agent-home` on
     // Windows, `%APPDATA%/CindyGlobal/pi-agent-home` for the international
     // build), which tokscale's `pi` client never scans (~/.pi only) — a
@@ -956,22 +968,57 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
     // of the path and finds every installed build; the payload already names its
     // own client per build (`cindy` / `cindy-global`), so the `client` here is
     // only the id the skip rule would look for.
-    readCindyUsage(app.getPath('appData')).then((payload) =>
-      payload == null ? null : { client: 'cindy', payload, mergeAlways: true },
+    cindy: () =>
+      readCindyUsage(app.getPath('appData')).then((payload) =>
+        payload == null ? null : { client: 'cindy', payload, mergeAlways: true },
+      ),
+  }
+  // The light readers start now and overlap with the heavy ones.
+  const light = {
+    mcode: readMiniMaxCodeUsage(homedir()).then((payload) =>
+      payload == null ? null : { client: 'mcode', payload },
+    ),
+    // One read covers all three Antigravity flavours; the payload carries its
+    // own `antigravity-ide` / `antigravity` / `antigravity-cli` client rows. The
+    // `client` here is only the "does tokscale already report this?" key, and
+    // none of the three ids is in TOKSCALE_CLIENTS, so the payload merges whole.
+    antigravity: readAntigravityUsage(homedir()).then((scan) =>
+      scan.payload == null ? null : { client: 'antigravity', payload: scan.payload, commit: scan.commit },
+    ),
+    codebuddy: readCodeBuddyUsage(homedir()).then((payload) =>
+      // Merged unconditionally: tokscale's CodeBuddy reader scans the CLI
+      // transcripts under `~/.codebuddy/projects`, while this reader covers the
+      // CN IDE's own store under `%LOCALAPPDATA%/CodeBuddyExtension` — two
+      // disjoint origins, so a user running both the CLI and the IDE was losing
+      // the IDE half entirely under the old "skip when tokscale reports it" rule.
+      payload == null ? null : { client: 'codebuddy', payload, mergeAlways: true },
     ),
     // Qoder's two builds are two rows and two separate stores, so each is a
     // payload of its own: the skip-when-tokscale-covers-it rule then applies to
     // one build at a time (upstream would most likely add `qoder` for the CN
     // store only, and a shared payload would take the global row down with it).
-    readQoderUsage(homedir(), { client: 'qoder' }).then((payload) =>
+    qoder: readQoderUsage(homedir(), { client: 'qoder' }).then((payload) =>
       payload == null ? null : { client: 'qoder', payload },
     ),
-    readQoderUsage(homedir(), { client: 'qoder-global' }).then((payload) =>
+    qoderGlobal: readQoderUsage(homedir(), { client: 'qoder-global' }).then((payload) =>
       payload == null ? null : { client: 'qoder-global', payload },
     ),
-    readTraeLocalUsage(homedir(), app.getPath('userData')).then((payload) =>
+    trae: readTraeLocalUsage(homedir(), app.getPath('userData')).then((payload) =>
       payload == null ? null : { client: 'trae', payload, mergeAlways: true },
     ),
+  }
+  const dsh = await heavy.dsh()
+  const cindy = await heavy.cindy()
+  // Same order the readers used to start in, so the merge sees the same list.
+  const reads: Array<Promise<LocalAgentPayload | null>> = [
+    Promise.resolve(dsh),
+    light.mcode,
+    light.antigravity,
+    light.codebuddy,
+    Promise.resolve(cindy),
+    light.qoder,
+    light.qoderGlobal,
+    light.trae,
   ]
   const localAgents = (await Promise.all(reads)).filter(
     (entry): entry is LocalAgentPayload => entry !== null,

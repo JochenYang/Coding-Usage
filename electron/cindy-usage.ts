@@ -316,9 +316,21 @@ interface TranscriptScan {
 function headLineOf(text: string): string {
   for (const line of text.split('\n')) {
     const trimmed = line.trim()
-    if (trimmed) return trimmed
+    if (trimmed) return flatCopy(trimmed)
   }
   return ''
+}
+
+/**
+ * A string that owns its bytes. `trim()` / `slice()` results are V8 sliced
+ * strings that keep their parent alive, and the parent here is a multi-MB
+ * chunk that `Buffer.toString` hands out as an off-heap (external) string —
+ * invisible to heapUsed, released only when the last slice dies. The head line
+ * is cached per file for the life of the process, so as a slice it pinned the
+ * first chunk of every transcript (measured: ~140 MB of external memory).
+ */
+function flatCopy(s: string): string {
+  return Buffer.from(s, 'utf8').toString('utf8')
 }
 
 /**
@@ -552,13 +564,19 @@ async function collectSessionFiles(root: string, depth = 0, out: string[] = []):
   return out
 }
 
-/** Transcript bytes in `[from, to)`, or null when the range cannot be read */
-async function readSessionText(path: string, from: number, to: number): Promise<string | null> {
+/**
+ * Transcript bytes in `[from, to)`, or null when the range cannot be read.
+ * `into` is a scratch buffer the whole-file walk reuses across chunks: a fresh
+ * multi-MB allocation per chunk becomes native garbage that V8 hands back only
+ * two GC cycles later, and a fast first read of ~400 MB piled up hundreds of MB
+ * of it (measured). It is used only when it is large enough for the range.
+ */
+async function readSessionText(path: string, from: number, to: number, into?: Buffer): Promise<string | null> {
   let handle: Awaited<ReturnType<typeof open>> | null = null
   try {
     handle = await open(path, 'r')
     const length = Math.max(0, to - from)
-    const buffer = Buffer.alloc(length)
+    const buffer = into && into.length >= length ? into : Buffer.alloc(length)
     let read = 0
     while (read < length) {
       // A short read is normal on a file another process is appending to; keep
@@ -700,9 +718,12 @@ async function walkWholeFile(
   let offset = 0
   let headLine = ''
   let chunkBytes = WALK_CHUNK_BYTES
+  // One scratch buffer for the whole walk; only a line longer than the chunk
+  // (which doubles the chunk) outgrows it and gets a bigger one.
+  let buffer = Buffer.allocUnsafe(chunkBytes)
   while (offset < size) {
     const end = Math.min(size, offset + chunkBytes)
-    const chunk = await readSessionText(path, offset, end)
+    const chunk = await readSessionText(path, offset, end, buffer)
     if (chunk == null) return null
     const scan = scanTranscript(chunk, path, carry, offset === 0, offset)
     if (!scan) {
@@ -714,6 +735,7 @@ async function walkWholeFile(
       // No whole line in this chunk: a line longer than the chunk. Read more
       // of it before trying again rather than spinning on the same bytes.
       chunkBytes *= 2
+      buffer = Buffer.allocUnsafe(chunkBytes)
       continue
     }
     if (offset === 0) headLine = scan.headLine

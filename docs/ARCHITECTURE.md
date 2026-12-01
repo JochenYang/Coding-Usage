@@ -108,8 +108,9 @@ electron/
                           # tokscale 覆盖不到或读不可靠的本地用量来源（qoder / cindy 各自分国内、国际两行；
                           # dsh 自己读多帧 zstd 转录 + DSH 应用自己的用量插件存储：tokscale 的 dsh 读者
                           # 遇到一个坏事件会丢弃整份会话，而转录只覆盖仍在磁盘的会话；
-                          # cindy 按文件增量读——Pi 只追加不重写，首轮分块读全文并记下游标与归因状态，
+                          # cindy 按文件增量读——Pi 只追加不重写，首轮分块读全文（复用一块读缓冲）并记下游标与归因状态，
                           # 之后每轮只读新增字节，文件变小或首行 session 头变了就整文件重读；
+                          # 缓存里的头行是压平的副本——`trim()` 切片会把整块 4 MB 外部字符串钉在内存里；
                           # 游标只在主进程内存，重启付一次全量读）
   minimax-code-usage.ts / antigravity-usage.ts
                           # tokscale 读不到的 agent 自有会话库：mcode 客户端只支持 headless 捕获；
@@ -200,6 +201,9 @@ electron/
    定时器、主进程不缓存结果（只做一轮内的 inflight 去重），用户设 30 秒就是每 30 秒一轮真扫描，
    删除会话的丢失窗口因此等于自动刷新间隔；唯一的例外是 Trae 的云端同步（`tokscale trae sync`，
    网络请求）在主进程按 5 分钟独立节流，`graph` 在两次同步之间读 tokscale 自己的缓存。
+   **扫描的内存形状**：dsh 与 Cindy 两个最重的读取器串行执行、其余并发——首轮全量读取的原生缓冲
+   若叠加会把主进程的分配高水位推到 700 MB 以上并一直驻留；串行后峰值约 400 MB、空闲约 150 MB
+   （量法见 development.md「主进程内存」）。
    Antigravity 的三端各占一行
    （`antigravity-ide` / `antigravity` / `antigravity-cli`），与三张额度卡一一对应；
    **App 与 CLI 的 generation 记录不带时间戳**（递归扫遍 `gen_metadata` 各层都没有），所以按

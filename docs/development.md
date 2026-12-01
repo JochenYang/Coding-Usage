@@ -121,6 +121,20 @@ npm test           # vitest 单元测试
 - 缩进 2 空格；两种 JSX 引号风格并存（多数用 `'`，beui 组件用 `"`），跟随所在文件。
 - import 顺序不强制，建议：第三方 → `@/...` → 相对 → `import type`。
 
+### 主进程内存
+
+主进程的常驻内存几乎全是原生内存而非 V8 堆（空闲时堆只有 ~50 MB），量它要看 `process.memoryUsage().external`
+与 rss，不要只看 `heapUsed`；GC 不是解法（原生内存要两次 GC 才释放，且引用着的东西 GC 不收）。约定：
+
+- 大文件按块读，整文件走读复用一块 `Buffer`；每块新 `Buffer.alloc` 的原生内存要等 GC，首轮几百 MB 读下来会堆成峰值。
+- `Buffer.toString()` 得到的是 V8 **外部字符串**（不计入 heapUsed）；它的 `trim()` / `slice()` 结果是切片，
+  切片活多久父串就活多久。要长期保存从分块文本里截出的短字符串（头行、键），先 `Buffer.from(s).toString()` 压平。
+- 原生内存峰值会变成分配器的常驻高水位（第二轮扫描不会把它再顶高，说明是残留不是活数据）；
+  重读取器（dsh、Cindy）串行跑，峰值从各读取器之和降为最大者。
+- 量法：`electron . --inspect=<port>` 接主进程 inspector 轮询 `process.memoryUsage()` 做 60 秒时间线，
+  `HeapProfiler.startSampling` 看分配栈；用 `VirtualQueryEx` 走一遍地址空间能看出分配块是「活数据」还是
+  「分配器留用的已释放块」。
+
 ## 国际化
 
 - 所有用户文案走 `src/i18n/dict.*.ts`，由 `useT()`（`src/i18n/useT.ts`）消费。
