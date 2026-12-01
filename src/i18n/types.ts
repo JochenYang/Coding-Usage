@@ -12,6 +12,8 @@ export interface Dict {
   app: {
     title: string
     tagline: string
+    /** Startup splash line under the wordmark; written into index.html before React mounts. */
+    splashSlogan: string
   }
   header: {
     autoRefresh: string

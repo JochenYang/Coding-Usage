@@ -49,6 +49,9 @@ src/
   lib/sound/              # 界面音效（beui 移植的 Web Audio 合成引擎）：一个共享 AudioContext，
                           # 由 settings.uiSounds（默认关）门控；只接复制成功 / 刷新完成 / 测试推送
                           # 成功 / 新告警四个完成事件，开关关着时不创建 context
+  lib/splash.ts           # 启动画面的揭开时序：index.html 的静态 #splash 是主窗口首帧；App 首个 effect 在
+                          # 页面加载 ≥ MIN_SPLASH_MS 后加 html.app-ready 交叉淡入并移除节点；覆盖路由不挂；
+                          # bundle 运行期抛错或超时由它兜底揭开
   i18n/                   # zh-CN / en-US 词典 + LocaleProvider + useT
 ```
 
@@ -288,7 +291,11 @@ electron/
    上次推送，没有记录才用系统 locale 猜测、按深色兜底。主窗口与阿里云登录窗的 `backgroundColor`
    都按该主题解析（`system` 模式看 `nativeTheme.shouldUseDarkColors`，并随其 `updated` 事件重算）：
    它是 `show()` 到渲染器首个合成帧之间露出的底色，必须等于页面的 `--color-background`（测试钉住），
-   否则浅色用户每次启动先看到深色空窗。无窗口期间，主进程按
+   否则浅色用户每次启动先看到深色空窗。主窗口的首帧则是 `index.html` 里的静态启动画面 `#splash`
+   （内联样式，不依赖 bundle）：应用图标 + 字标 shimmer + 一句 slogan（词典 `app.splashSlogan`，`main.tsx`
+   挂载前按已存语言写入）；`App` 首个 effect 在页面加载 ≥ `MIN_SPLASH_MS` 后加 `html.app-ready` 交叉淡入并
+   移除节点（`src/lib/splash.ts`），bundle 运行期抛错或超时由同一模块兜底揭开；`#/island`、`#/background`
+   两个覆盖路由在 `main.tsx` 里直接移除画面并置 `app-ready`。无窗口期间，主进程按
    `max(autoRefreshMin, 1 分钟)` 定时开一个**隐藏窗口**（`#/background`）跑一轮完整的刷新、告警推导、
    推送与快照，页面回报 `background:done` 后立即销毁，超时 90 秒兜底。这样所有状态
    （已读、推送冷却、推送日志、趋势快照、日归档）仍在渲染层那一份 localStorage 里，

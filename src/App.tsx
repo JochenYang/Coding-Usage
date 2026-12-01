@@ -18,6 +18,7 @@ import { getProvider } from './providers/registry'
 import { getProviderEntries } from './lib/storage'
 import { IslandSurface, useIslandMode } from './components/layout/IslandSurface'
 import { BackgroundRunner, useBackgroundMode } from './components/layout/BackgroundRunner'
+import { scheduleSplashReveal } from './lib/splash'
 import type { ProviderConfig } from './types'
 
 export default function App() {
@@ -25,6 +26,10 @@ export default function App() {
   // hook order stable.
   const islandMode = useIslandMode()
   const backgroundMode = useBackgroundMode()
+  // The window opens on the static splash in index.html (see lib/splash.ts):
+  // this first commit is on screen behind it, so the timed reveal starts here.
+  // Idempotent on the overlay routes, where main.tsx already revealed the page.
+  useEffect(scheduleSplashReveal, [])
   // The dedicated island overlay window loads this same bundle with a bare
   // #/island hash: render ONLY the surface there — no DataProvider, so the
   // overlay never runs a second instance of the refresh/scan side effects.

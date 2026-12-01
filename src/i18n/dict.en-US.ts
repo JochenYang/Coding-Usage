@@ -9,6 +9,7 @@ export const enUS: Dict = {
   app: {
     title: 'Coding Usage',
     tagline: 'Multi-Platform Usage Dashboard',
+    splashSlogan: 'Quotas as HP, usage as XP — every AI on this one screen',
   },
   header: {
     autoRefresh: 'Auto refresh',

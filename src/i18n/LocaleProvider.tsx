@@ -17,7 +17,8 @@ function isLocale(value: string): value is Locale {
   return (LOCALES as readonly string[]).includes(value)
 }
 
-function loadInitialLocale(): Locale {
+/** The locale the splash should speak before React mounts: the stored one, else the default. */
+export function loadInitialLocale(): Locale {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw && isLocale(raw)) return raw
@@ -30,6 +31,10 @@ function loadInitialLocale(): Locale {
 const DICTS: Record<Locale, Dict> = {
   'zh-CN': zhCN,
   'en-US': enUS,
+}
+
+export function dictFor(locale: Locale): Dict {
+  return DICTS[locale]
 }
 
 export function LocaleProvider({ children }: { children: ReactNode }) {

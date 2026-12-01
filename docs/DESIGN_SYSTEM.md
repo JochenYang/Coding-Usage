@@ -225,6 +225,13 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
 - 弹簧：就近声明在拥有该手势的组件里，不进 `ease.ts`。Drawer 进入 `220/26/0.9`（延迟 80ms，backdrop 先 250ms 淡入）、退出 `260/30`（`drawer.tsx:32,34`）；Switch 的滑块与 Tooltip 各自持有自己的弹簧；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生。
 - 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；骨架屏与 spinner 不在同一区块混用；
   状态切换预留空间防布局跳动。
+- **启动画面**（`index.html` 内联样式，首帧即生效、不依赖 bundle；时序在 `src/lib/splash.ts`）：72px 应用图标
+  （`build/icon.png`）+ 20px/600 字标「Coding Usage」+ 13px muted slogan（词典 `app.splashSlogan`）。入场顺序：
+  字标 0.35s 淡入上浮 → logo 延迟 0.45s 后 0.5s 淡入缩放 → slogan 延迟 0.7s 淡入；logo 之后 1.2s 呼吸
+  （scale 1 → 1.03），字标持续 beui text-shimmer（2s 线性，muted-foreground → foreground → muted-foreground）。
+  揭开：`html.app-ready` 后 0.4s 交叉淡入（app 上浮 6px 归位，画面放大 1.02 淡出），减少动态效果时动画全关、
+  过渡缩到 0.2s。颜色只取 `--color-background` / `--color-foreground` / `--color-muted-foreground`，随主题；
+  窗口底色由主进程按同一主题设 `backgroundColor`（`docs/ARCHITECTURE.md` §3 第 7 条）。
 
 ## 8. 品牌点缀（Provider accent）
 

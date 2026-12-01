@@ -13,9 +13,11 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 ## [Unreleased]
 
 ### 中文
+- 新增启动画面：主窗口首帧即显示应用图标与「Coding Usage」字标（shimmer 微光），下方一句 slogan，页面加载满 3 秒后与界面交叉淡入；slogan 按已保存的语言显示，配色跟随主题，系统「减少动态效果」下为静止
 - 修复浅色主题用户启动时先看到深色空窗：主窗口底色此前写死为深色主题的背景，而窗口显示到渲染器画出首帧之间有几百毫秒，这段时间露出的就是它。现在主进程把渲染层推送的主题写到 `tray-prefs.json`，启动时在建窗前读回，主窗口与阿里云登录窗的底色按该主题取值（跟随系统时随系统切换重算）；升级后的第一次启动仍会深色一次，之后不再
 
 ### English
+- Added a startup splash: the main window's first frame now shows the app icon and the shimmering “Coding Usage” wordmark with a slogan underneath, held until 3 s after page load before crossfading into the UI; the slogan follows the saved language, colours follow the theme, and it is static under reduced motion
 - Fixed light-theme users seeing a dark blank window at startup: the main window's background was hard-coded to the dark theme's colour, and the few hundred milliseconds between the window appearing and the renderer's first frame exposed it. The main process now persists the theme the renderer pushes to `tray-prefs.json`, reads it back before creating the window, and paints the main window and the Alibaba sign-in window in that theme (re-resolved when the system theme flips in follow-system mode); the first launch after upgrading still starts dark once, after that it does not
 
 ## [v0.11.4] - 2026-11-30

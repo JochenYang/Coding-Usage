@@ -2,6 +2,8 @@
 #  1) make near-white pixels transparent
 #  2) clip to a rounded rectangle (corner radius = 22% of width)
 #  3) export 256px app icon (build/icon.png) and 32px/16px tray icons
+# index.html's startup splash <img> points at build/icon.png (Vite bundles it),
+# so regenerate in place rather than moving the file.
 $src = 'D:\codes\coding-usage\assets\images\logo.png'
 $img = [System.Drawing.Image]::FromFile($src)
 $w = $img.Width

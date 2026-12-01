@@ -9,6 +9,7 @@ export const zhCN: Dict = {
   app: {
     title: 'Coding Usage',
     tagline: '多平台用量面板',
+    splashSlogan: '额度是血条，用量是经验值，每家 AI 都在这一屏',
   },
   header: {
     autoRefresh: '自动刷新',
