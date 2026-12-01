@@ -3,6 +3,18 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
+import { setDefaultResultOrder } from 'node:dns'
+
+/**
+ * Vite binds `localhost` to whichever address Node's dns.lookup lists first.
+ * When the OS answers ::1 first, the renderer server listens on IPv6 loopback
+ * only while Electron connects to 127.0.0.1 — "Failed to load URL:
+ * http://localhost:5173/ ERR_CONNECTION_REFUSED". Preferring IPv4 keeps the
+ * URL, and with it the dev origin's localStorage, on localhost.
+ *
+ * Mirrored in vite.config.ts (the `npm run dev:web` server).
+ */
+setDefaultResultOrder('ipv4first')
 
 // Single source of truth for the version the settings page displays
 const APP_VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version

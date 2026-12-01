@@ -3,6 +3,12 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
+import { setDefaultResultOrder } from 'node:dns'
+
+// Bind `localhost` on IPv4: the OS may list ::1 first, which leaves the dev
+// server on IPv6 loopback only while Chromium connects to 127.0.0.1 and gets
+// ERR_CONNECTION_REFUSED. Same reason as in electron.vite.config.ts.
+setDefaultResultOrder('ipv4first')
 
 // Mirrors the electron-vite renderer define: the browser path (dev:web /
 // build:web) must see the same build-time version constant or SettingsPage

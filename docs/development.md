@@ -32,6 +32,11 @@ npm test           # vitest 单元测试
 > 可能正被别的进程锁着（比如验证用的无头浏览器配置目录）；Windows 上 Vite 监听到被锁的文件会以
 > `EBUSY` 直接让 dev server 崩溃。`.tmp/` 下的预览页照常能访问，只是不参与热更新。
 
+> 两个 dev server 都把 `localhost` 绑在 IPv4（`dns.setDefaultResultOrder('ipv4first')`）。系统若把 `::1`
+> 排在前面，Vite 会只监听 IPv6 回环，而 Electron / Chromium 连的是 `127.0.0.1`，报
+> `Failed to load URL: http://localhost:5173/ ERR_CONNECTION_REFUSED`。不改 `server.host` 是为了保住
+> `http://localhost:5173` 这个源——dev 的 localStorage（账号、订阅卡、主题）都挂在它上面。
+
 ## 测试与验证
 
 - **类型 / 编译**：`npx tsc --noEmit` 零错误；不得使用 `// @ts-ignore`。
