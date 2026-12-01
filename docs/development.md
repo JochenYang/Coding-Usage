@@ -94,7 +94,9 @@ npm test           # vitest 单元测试
 3. CORS 在 Electron 下不是问题（主进程 fetch）；浏览器由 `src/lib/query.ts` 自动回退
    corsproxy.io。不要接入其它第三方代理。
 4. 品牌图标优先用 `lobehub` slug；白底不可见时在 `types.ts` 设 `logoDarkInvert: true`；
-   内联 SVG 放 `src/components/logos/`。
+   内联 SVG 放 `src/components/logos/`。图标组件**只能**从 `src/components/logos/lobehub-icons.ts` 引入
+   （需要新品牌就在那里加一行按品牌目录的引入），不要从 `@lobehub/icons` 包入口引入——原因见
+   ARCHITECTURE §2.1。
 5. UI 文案（tagline / 套餐筛选名）走 `src/i18n/dict.*.ts` 的 provider 段，不在适配器里硬编码
    中英文；显示在下拉与卡片上的品牌名 `name` 不翻译，直接写在适配器里。词典的 `providers` 段
    按 provider id 一一对应，新 provider 两份词典都要加。

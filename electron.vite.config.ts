@@ -56,10 +56,22 @@ export default defineConfig({
     root: '.',
     build: {
       outDir: 'dist',
+      // electron-vite defaults every target to minify: false, the renderer
+      // included, so the shipped page was 3.4 MB of unminified source. The
+      // browser build (vite.config.ts) keeps Vite's default; match it here.
+      minify: 'esbuild',
       rollupOptions: { input: 'index.html' },
     },
     plugins: [react(), tailwindcss()],
-    resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
+    resolve: {
+      alias: [
+        { find: '@', replacement: path.resolve(__dirname, 'src') },
+        // See src/components/logos/lobehub-ui.ts: the icons' Avatar variants
+        // pull the whole @lobehub/ui kit through its barrel for one helper.
+        // Exact match only — the shim itself imports the kit's Flex files.
+        { find: /^@lobehub\/ui$/, replacement: path.resolve(__dirname, 'src/components/logos/lobehub-ui.ts') },
+      ],
+    },
     server: { watch: { ignored: WATCH_IGNORED } },
     define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   },

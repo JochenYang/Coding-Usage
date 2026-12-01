@@ -29,9 +29,12 @@ const WATCH_IGNORED = ['**/.tmp/**', '**/.devflow/**', '**/.playwright-cli/**']
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
-    },
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, 'src') },
+      // Same reason as in electron.vite.config.ts (see src/components/logos/lobehub-ui.ts);
+      // exact match only, the shim itself imports the kit's Flex files.
+      { find: /^@lobehub\/ui$/, replacement: path.resolve(__dirname, 'src/components/logos/lobehub-ui.ts') },
+    ],
   },
   server: { watch: { ignored: WATCH_IGNORED } },
   define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },

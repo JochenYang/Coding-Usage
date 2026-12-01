@@ -33,6 +33,8 @@ src/
   types.ts                # 共享类型（ProviderDef / Settings / UsageMetric ...）
   pages/                  # 11 个页面：Overview / Providers / Accounts / Plans / Agents / UsageStats
                           #   / CostAnalysis / Trends / Alerts / Integrations / Settings
+                          #   按需 React.lazy 分块（一页一块），路由切换走 startTransition 保留当前页直到下一页
+                          #   的块就绪；首路由在模块作用域预取。入口块约 790 KB（压缩后），页面共约 500 KB
   components/
     layout/               # AppShell / Sidebar / TopBar
     common/               # ProgressBar / Badge / PageHeader / EmptyState / SortableGrid ...
@@ -41,7 +43,11 @@ src/
     account/              # AccountDrawer（单账号编辑）
     agent-config/         # Agent 配置台（AgentConfigSection / ProviderCard / ProviderDrawer / ModelEditor）
     beui/                 # 自建交互组件（drawer / switch / select / popover / confirm-dialog）
-    ProviderLogo.tsx      # 品牌图标（@lobehub/icons 离线打包 + 字母兜底）
+    ProviderLogo.tsx      # 品牌图标（@lobehub/icons 离线打包 + 字母兜底），图标经 logos/lobehub-icons.ts 按品牌引入
+    logos/lobehub-icons.ts # 本应用用到的 @lobehub/icons 品牌，逐个从包的品牌目录引入——包入口 barrel 还导出 showcase
+                          #   组件，其依赖链（@lobehub/ui → streamdown/katex/marked/MDX/第二份 motion）带 CSS-in-JS
+                          #   副作用抖不掉，曾让入口块多出约 1.5 MB；logos/lobehub-ui.ts 是 `@lobehub/ui` 的精确 alias
+                          #   替身（只导出图标 Avatar/Combine 用到的 Center / Flexbox），两份 Vite 配置各登记一次
     ThemeProvider.tsx     # 明暗主题
     LocaleSwitcher.tsx    # 语言切换
   providers/              # Provider 适配器（registry.ts 汇总 19 家；双站账号独立的每站一个）

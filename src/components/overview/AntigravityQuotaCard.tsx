@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Antigravity } from '@lobehub/icons'
+import { Antigravity } from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import type { Dict } from '@/i18n/types'
 import { formatAgo, formatCountdown } from '@/lib/format'

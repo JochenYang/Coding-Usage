@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Kimi } from '@lobehub/icons'
+import { Kimi } from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import { useLocale } from '@/i18n/LocaleProvider'
 import { currencySymbol, formatAgo, formatAmount, formatCountdown } from '@/lib/format'

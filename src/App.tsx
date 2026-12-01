@@ -1,25 +1,53 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { DataProvider, useData } from './lib/data-context'
-import { useView } from './lib/router'
+import { parseHash, useView, type View } from './lib/router'
 import { AppShell } from './components/layout/AppShell'
-import { OverviewPage } from './pages/OverviewPage'
-import { AgentsPage } from './pages/AgentsPage'
-import { AccountsPage } from './pages/AccountsPage'
-import { ProvidersPage } from './pages/ProvidersPage'
-import { PlansPage } from './pages/PlansPage'
-import { AlertsPage } from './pages/AlertsPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { UsageStatsPage } from './pages/UsageStatsPage'
-import { CostAnalysisPage } from './pages/CostAnalysisPage'
-import { TrendsPage } from './pages/TrendsPage'
-import { IntegrationsPage } from './pages/IntegrationsPage'
 import { AccountDrawer } from './components/account/AccountDrawer'
 import { getProvider } from './providers/registry'
 import { getProviderEntries } from './lib/storage'
 import { IslandSurface, useIslandMode } from './components/layout/IslandSurface'
 import { BackgroundRunner, useBackgroundMode } from './components/layout/BackgroundRunner'
-import { scheduleSplashReveal } from './lib/splash'
+import { scheduleSplashReveal, skipSplashFor } from './lib/splash'
 import type { ProviderConfig } from './types'
+
+/**
+ * One chunk per page: the shell (sidebar, top bar, data layer) is what every
+ * route needs, the eleven pages are not — as one bundle they were 3.4 MB of
+ * JavaScript parsed up front. Navigations run through startTransition
+ * (lib/router.ts), so the current page stays on screen until the next page's
+ * chunk is ready and the fallback below only ever shows during the initial
+ * load, behind the splash — whose route is prefetched at module scope so even
+ * that gap stays closed.
+ */
+const loaders = {
+  overview: () => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+  agents: () => import('./pages/AgentsPage').then((m) => ({ default: m.AgentsPage })),
+  accounts: () => import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage })),
+  providers: () => import('./pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })),
+  plans: () => import('./pages/PlansPage').then((m) => ({ default: m.PlansPage })),
+  alerts: () => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage })),
+  settings: () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  'usage-stats': () => import('./pages/UsageStatsPage').then((m) => ({ default: m.UsageStatsPage })),
+  'cost-analysis': () => import('./pages/CostAnalysisPage').then((m) => ({ default: m.CostAnalysisPage })),
+  trends: () => import('./pages/TrendsPage').then((m) => ({ default: m.TrendsPage })),
+  integrations: () => import('./pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })),
+}
+const OverviewPage = lazy(loaders.overview)
+const AgentsPage = lazy(loaders.agents)
+const AccountsPage = lazy(loaders.accounts)
+const ProvidersPage = lazy(loaders.providers)
+const PlansPage = lazy(loaders.plans)
+const AlertsPage = lazy(loaders.alerts)
+const SettingsPage = lazy(loaders.settings)
+const UsageStatsPage = lazy(loaders['usage-stats'])
+const CostAnalysisPage = lazy(loaders['cost-analysis'])
+const TrendsPage = lazy(loaders.trends)
+const IntegrationsPage = lazy(loaders.integrations)
+// The overlay windows never render a page; the same route check that drops the
+// splash keeps them from pulling the overview chunk for nothing.
+if (!skipSplashFor(window.location.search, window.location.hash)) {
+  void (loaders as Record<View, () => Promise<unknown>>)[parseHash()]()
+}
 
 export default function App() {
   // Both are plain hash checks, so both run before any early return keeps the
@@ -104,23 +132,25 @@ function Shell() {
 
   return (
     <AppShell view={view} navigate={navigate}>
-      {view === 'overview' && (
-        <OverviewPage onEditAccount={openEditor} onViewAllAlerts={() => navigate('alerts')} />
-      )}
-      {view === 'agents' && <AgentsPage />}
-      {view === 'accounts' && (
-        <AccountsPage onEditAccount={openEditor} onAddAccount={openCreateEditor} />
-      )}
-      {view === 'providers' && (
-        <ProvidersPage onAddAccount={openCreateEditor} onEditAccount={openEditor} />
-      )}
-      {view === 'plans' && <PlansPage onAddAccount={openCreateEditor} />}
-      {view === 'alerts' && <AlertsPage />}
-      {view === 'settings' && <SettingsPage />}
-      {view === 'usage-stats' && <UsageStatsPage />}
-      {view === 'cost-analysis' && <CostAnalysisPage />}
-      {view === 'trends' && <TrendsPage />}
-      {view === 'integrations' && <IntegrationsPage />}
+      <Suspense fallback={null}>
+        {view === 'overview' && (
+          <OverviewPage onEditAccount={openEditor} onViewAllAlerts={() => navigate('alerts')} />
+        )}
+        {view === 'agents' && <AgentsPage />}
+        {view === 'accounts' && (
+          <AccountsPage onEditAccount={openEditor} onAddAccount={openCreateEditor} />
+        )}
+        {view === 'providers' && (
+          <ProvidersPage onAddAccount={openCreateEditor} onEditAccount={openEditor} />
+        )}
+        {view === 'plans' && <PlansPage onAddAccount={openCreateEditor} />}
+        {view === 'alerts' && <AlertsPage />}
+        {view === 'settings' && <SettingsPage />}
+        {view === 'usage-stats' && <UsageStatsPage />}
+        {view === 'cost-analysis' && <CostAnalysisPage />}
+        {view === 'trends' && <TrendsPage />}
+        {view === 'integrations' && <IntegrationsPage />}
+      </Suspense>
 
       {editor && editorDef && (
         <AccountDrawer

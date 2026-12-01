@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Trae } from '@lobehub/icons'
+import { Trae } from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import { formatAgo, formatCountdown } from '@/lib/format'
 import { useNowTick } from '@/lib/hooks/use-now-tick'

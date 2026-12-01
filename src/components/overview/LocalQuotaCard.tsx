@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react'
-import { AlibabaCloud, Cline, Cursor, GithubCopilot, KiloCode, Kiro, Qwen, Windsurf } from '@lobehub/icons'
+import {
+  AlibabaCloud,
+  Cline,
+  Cursor,
+  GithubCopilot,
+  KiloCode,
+  Kiro,
+  Qwen,
+  Windsurf,
+} from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import { useLocale } from '@/i18n/LocaleProvider'
 import { formatAgo, formatAmount, formatCountdown } from '@/lib/format'

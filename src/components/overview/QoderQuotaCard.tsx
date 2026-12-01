@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Qoder } from '@lobehub/icons'
+import { Qoder } from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import { formatAgo, formatAmount } from '@/lib/format'
 import { useNowTick } from '@/lib/hooks/use-now-tick'

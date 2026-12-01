@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Codex } from '@lobehub/icons'
+import { Codex } from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import { useLocale } from '@/i18n/LocaleProvider'
 import { formatAgo, formatAmount, formatCountdown } from '@/lib/format'

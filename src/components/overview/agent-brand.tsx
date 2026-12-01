@@ -17,7 +17,7 @@ import {
   Qwen,
   Trae,
   XiaomiMiMo,
-} from '@lobehub/icons'
+} from '@/components/logos/lobehub-icons'
 import type { AgentClientId } from '@/lib/agent-usage'
 import { AGENT_LABELS } from '@/lib/agent-labels'
 import { cn } from '@/lib/cn'

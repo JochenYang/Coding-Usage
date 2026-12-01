@@ -13,12 +13,14 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 ## [Unreleased]
 
 ### 中文
+- 渲染层加载更轻：11 个页面改为按需加载（切换页面时保留当前页直到下一页就绪，不闪空白），品牌图标的引入不再把 `@lobehub/ui` 整套（数学排版、Markdown 渲染、第二份动效库）带进入口，渲染层开启压缩；入口脚本从 3.4 MB 未压缩降到约 790 KB，渲染进程启动时常驻内存少约 20 MB
 - 主进程内存：首轮扫描峰值从约 760 MB 降到约 400 MB，空闲常驻从约 450 MB 降到约 150 MB。根因是 Cindy 读取器把每个转录文件的头行以字符串切片形式永久缓存，切片钉住了整块 4 MB 的外部字符串（每个文件一块，合计约 140 MB 且 GC 不收）；现在头行存压平副本，整文件走读复用一块读缓冲，dsh 与 Cindy 两个最重的读取器改为串行
 - 定价缓存的时效检查只读文件头 4 KB，不再每分钟整文件解析 3.8 MB 的目录只为读一个时间戳
 - 关闭到托盘改为隐藏窗口而不是销毁：从托盘点开、或在托盘时再次启动，都即时显示已加载好的界面，不再重载、不再先出现空白窗口；代价是托盘期间常驻内存增加约 110 MB
 - 启动画面只在冷启动（本次运行的第一个窗口）出现，之后重建的窗口直接进入界面
 
 ### English
+- A lighter renderer: the eleven pages now load on demand (the current page stays on screen until the next one is ready, so navigation never flashes blank), brand icons no longer drag the whole `@lobehub/ui` kit (math typesetting, Markdown rendering, a second copy of the motion library) into the entry chunk, and the renderer build is minified; the entry script drops from 3.4 MB unminified to about 790 KB and the renderer process starts with about 20 MB less resident memory
 - Main-process memory: the first-scan peak drops from ~760 MB to ~400 MB and the idle resident set from ~450 MB to ~150 MB. The Cindy reader cached every transcript's head line as a string slice, which pinned the whole 4 MB external string it was cut from (one per file, ~140 MB in total, unreachable by GC); the head line is now a flattened copy, the whole-file walk reuses one read buffer, and the two heaviest readers (DSH, Cindy) run one after the other
 - The pricing-cache freshness check reads only the first 4 KB of the file instead of parsing the 3.8 MB catalog every minute for one timestamp
 - Closing to the tray now hides the window instead of destroying it: reopening from the tray, or launching again while it sits there, shows the already-loaded UI immediately — no reload, no blank window first; the trade is about 110 MB more resident memory while in the tray

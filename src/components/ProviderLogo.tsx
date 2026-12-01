@@ -14,7 +14,7 @@ import {
   Volcengine,
   ZAI,
   Zhipu,
-} from '@lobehub/icons'
+} from '@/components/logos/lobehub-icons'
 import { cn } from '@/lib/cn'
 import { useTheme } from '@/components/ThemeProvider'
 import { useStripSvgTitle } from '@/lib/hooks/use-strip-svg-title'

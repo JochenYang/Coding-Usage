@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { startTransition, useCallback, useEffect, useState } from 'react'
 
 /**
  * Hash-based view router. The app is a desktop shell with a fixed set of views;
@@ -21,7 +21,7 @@ export const VIEWS = [
 
 export type View = (typeof VIEWS)[number]
 
-function parseHash(): View {
+export function parseHash(): View {
   const h = window.location.hash.replace(/^#\/?/, '')
   return (VIEWS as readonly string[]).includes(h) ? (h as View) : 'overview'
 }
@@ -30,7 +30,10 @@ function parseHash(): View {
 export function useView(): [View, (v: View) => void] {
   const [view, setView] = useState<View>(parseHash)
   useEffect(() => {
-    const onHash = () => setView(parseHash())
+    // Pages load on demand (App.tsx); a transition lets the current page stay
+    // on screen until the next one's chunk has arrived, instead of flashing
+    // the Suspense fallback on every navigation.
+    const onHash = () => startTransition(() => setView(parseHash()))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Grok } from '@lobehub/icons'
+import { Grok } from '@/components/logos/lobehub-icons'
 import { useT } from '@/i18n/useT'
 import { useLocale } from '@/i18n/LocaleProvider'
 import { formatAgo, formatCountdown } from '@/lib/format'
