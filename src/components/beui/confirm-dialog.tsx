@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
 import { cn } from "@/lib/cn";
+import { growExit, useGrowFrom } from "./use-grow-from";
 
 export interface ConfirmDialogProps {
   /** Visibility flag owned by the caller */
@@ -19,6 +20,11 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
   /** Extra classes appended to the panel */
   className?: string;
+  /**
+   * The control that opened the dialog: the panel grows out of it and shrinks
+   * back onto it. Without it the panel keeps the centred scale/fade entrance.
+   */
+  originRef?: React.RefObject<HTMLElement | null>;
 }
 
 /**
@@ -38,8 +44,13 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   className,
+  originRef,
 }: ConfirmDialogProps) {
   const reduceMotion = useReducedMotion();
+  const { panelRef, from } = useGrowFrom(open, originRef, reduceMotion);
+  // With an origin the transform belongs to useGrowFrom; the panel animates
+  // opacity only. Otherwise it keeps the small centred scale/rise.
+  const grown = originRef !== undefined;
   return (
     <AnimatePresence>
       {open && (
@@ -63,14 +74,20 @@ export function ConfirmDialog({
           }}
         >
           <motion.div
+            ref={panelRef}
             role="dialog"
             aria-modal="true"
             className={cn("w-[26rem] rounded-2xl border border-border bg-card p-5 shadow-xl", className)}
-            initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.96, y: reduceMotion ? 0 : 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.96 }}
+            initial={grown ? { opacity: 0 } : { opacity: 0, scale: reduceMotion ? 1 : 0.96, y: reduceMotion ? 0 : 8 }}
+            animate={grown ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={grown ? growExit(from, reduceMotion, 0.18) : { opacity: 0, scale: reduceMotion ? 1 : 0.96 }}
             transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
           >
+            {/* Body joins once the panel has mostly unfolded */}
+            <motion.div
+              initial={grown && !reduceMotion ? { opacity: 0 } : false}
+              animate={{ opacity: 1, transition: { delay: grown && !reduceMotion ? 0.09 : 0, duration: 0.12 } }}
+            >
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
             {description && (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
@@ -97,6 +114,7 @@ export function ConfirmDialog({
                 {confirmText}
               </button>
             </div>
+            </motion.div>
           </motion.div>
         </motion.div>
       )}

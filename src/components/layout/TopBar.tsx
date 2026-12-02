@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { EASE_OUT } from '@/lib/ease'
+import { growExit, useGrowFrom } from '@/components/beui/use-grow-from'
 import { Copy, Minus, Monitor, Moon, Settings, Square, Sun, X } from 'lucide-react'
 import { useTheme, type ThemeMode } from '../ThemeProvider'
 import { useThemeTransition } from '@/lib/hooks/use-theme-transition'
@@ -68,6 +69,9 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   // Set when "to tray" was chosen while the dialog was up: the window hides
   // only after the exit fade has run (see hideWindowAfterExit).
   const hideAfterExit = useRef(false)
+  // The dialog grows out of the caption X and shrinks back onto it
+  const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const { panelRef: closePanelRef, from: closeFrom } = useGrowFrom(closeOpen, closeBtnRef, reduceMotion)
   // Update badge on the settings gear: an available/downloading/downloaded
   // release stays visible on every page (the toast alone is dismissible and
   // only fires after a full download)
@@ -320,6 +324,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
           </Tooltip>
           <Tooltip text={t.header.windowClose} side="bottom" className="flex h-full">
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={requestClose}
               aria-label={t.header.windowClose}
@@ -352,14 +357,21 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
             }}
           >
             <motion.div
+              ref={closePanelRef}
               role="dialog"
               aria-modal="true"
               className="w-[26rem] rounded-2xl border border-border bg-card p-5 shadow-xl"
-              initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.96, y: reduceMotion ? 0 : 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.96 }}
-              transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
+              // Transform belongs to useGrowFrom (grows from the X); only opacity here
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={growExit(closeFrom, reduceMotion, 0.18)}
+              transition={{ duration: reduceMotion ? 0.15 : 0.18, ease: EASE_OUT }}
             >
+              {/* Body joins once the panel has mostly unfolded */}
+              <motion.div
+                initial={reduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1, transition: { delay: reduceMotion ? 0 : 0.09, duration: 0.12 } }}
+              >
               <h3 className="text-sm font-semibold text-foreground">
                 {t.header.closeDialog.title}
               </h3>
@@ -405,6 +417,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
                   {t.header.closeDialog.toTray}
                 </button>
               </div>
+              </motion.div>
             </motion.div>
           </motion.div>
         )}

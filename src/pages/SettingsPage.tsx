@@ -218,6 +218,8 @@ export function SettingsPage({ className }: SettingsPageProps) {
   const { theme, setTheme } = useTheme()
   const { settings, updateSettings, refreshAll, dropAccountResults } = useData()
   const { update, updateText, setUpdate } = useUpdateState()
+  // The purge confirm grows out of its button
+  const purgeBtnRef = useRef<HTMLButtonElement>(null)
   const history = useUsageHistory()
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -523,6 +525,7 @@ export function SettingsPage({ className }: SettingsPageProps) {
                   </SelectContent>
                 </Select>
                 <button
+                  ref={purgeBtnRef}
                   type="button"
                   disabled={history.purging || history.stats.days === 0}
                   onClick={() => history.setConfirming(true)}
@@ -542,6 +545,7 @@ export function SettingsPage({ className }: SettingsPageProps) {
           The buttons say what they do rather than "OK / cancel". */}
       <ConfirmDialog
         open={history.confirming}
+        originRef={purgeBtnRef}
         title={t.prefs.purgeAction}
         description={
           history.scope === 'all' ? t.prefs.purgeConfirmAll : t.prefs.purgeConfirm(Number(history.scope))
