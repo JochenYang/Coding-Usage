@@ -249,13 +249,6 @@ components:
     typography: "{typography.label-xs}"
     rounded: "{rounded.full}"
     padding: 2px 8px
-  button-destructive:
-    backgroundColor: "{colors.destructive}"
-    textColor: "{colors.destructive-foreground}"
-    typography: "{typography.body-xs}"
-    rounded: "{rounded.lg}"
-    padding: 6px 12px
-    height: 28px
   status-dot-online:
     backgroundColor: "{colors.online}"
     size: 8px
