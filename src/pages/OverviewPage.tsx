@@ -197,8 +197,12 @@ export function OverviewPage({
   return (
     // The mascot in the page's bottom-right corner is the shell's (it sits on
     // the shell's footer wave); this page only lays out its cards.
+    // The first row goes side by side from 1240px rather than Tailwind's xl
+    // (1280): a window saved as 1280 can leave the page a few px short of it
+    // (OS frame), and the stacked layout then stretches the trend chart to
+    // full width. At 1240 the KPI cluster is ~10px narrower per card than at xl.
     <div className="space-y-4">
-      <div className="flex flex-col gap-4 xl:flex-row">
+      <div className="flex flex-col gap-4 min-[1240px]:flex-row">
         <div className="min-w-0 flex-1">
           <KpiRow
             kpis={kpis}
@@ -207,15 +211,18 @@ export function OverviewPage({
             className="h-full"
           />
         </div>
-        <div className="w-full shrink-0 xl:w-[360px]">
+        <div className="w-full shrink-0 min-[1240px]:w-[360px]">
           <TrendCard points={trend} className="h-full" />
         </div>
       </div>
 
       <LocalUsageCard usage={agentUsage} loading={agentUsageLoading} onRefresh={refreshAgentUsage} />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="min-w-0 xl:col-span-4">
+      {/* Bottom row: three equal columns from the same 1240px as the first row,
+          so a window just under Tailwind's xl does not get a side-by-side top
+          row over a stacked bottom row */}
+      <div className="grid grid-cols-1 gap-4 min-[1240px]:grid-cols-12">
+        <div className="min-w-0 min-[1240px]:col-span-4">
           <DistributionCard
             slices={dist.slices}
             total={dist.total}
@@ -225,7 +232,7 @@ export function OverviewPage({
             className="h-full"
           />
         </div>
-        <div className="min-w-0 xl:col-span-4">
+        <div className="min-w-0 min-[1240px]:col-span-4">
           <RecentActivity
             items={activity}
             onEdit={(rowKey, origin) => {
@@ -236,7 +243,7 @@ export function OverviewPage({
             className="h-full"
           />
         </div>
-        <div className="min-w-0 xl:col-span-4">
+        <div className="min-w-0 min-[1240px]:col-span-4">
           <AccountStatusCard items={accountStatus} className="h-full" />
         </div>
       </div>

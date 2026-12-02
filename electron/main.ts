@@ -189,7 +189,8 @@ function closeToTray(): void {
 /** Saves the rectangle a restored window should take. */
 function rememberBounds(win: BrowserWindow): void {
   if (win.isDestroyed() || win.isMaximized() || win.isMinimized() || win.isFullScreen()) return
-  lastBounds = win.getBounds()
+  // Page area, matching the useContentSize window above
+  lastBounds = win.getContentBounds()
   void writeFile(join(app.getPath('userData'), 'window-state.json'), JSON.stringify(lastBounds), 'utf8').catch(
     () => {},
   )
@@ -283,6 +284,11 @@ function createWindow(): void {
     height: restored?.height ?? 800,
     minWidth: 960,
     minHeight: 640,
+    // width/height (and the saved rectangle) describe the page area, not the
+    // OS frame: the overview's two-column row switches at Tailwind's xl
+    // (1280 CSS px), and a 1280 frame left the page 1277 wide — three pixels
+    // short, so the default window landed on the stacked layout.
+    useContentSize: true,
     // The renderer's first frame already carries the right theme; this colour
     // is only what the window shows until that frame lands — so it must be the
     // same theme's page background, read from the prefs the last session left.
