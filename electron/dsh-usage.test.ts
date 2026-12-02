@@ -107,13 +107,16 @@ describe('decodeZstdFrames', () => {
     expect(decodeZstdFrames(Buffer.concat([good1, corrupt, good2])).text).toBe('one\ntwo\n')
   })
 
-  it('keeps the whole frames before a torn trailing frame', () => {
-    // A writer still appending leaves a partial frame at the end. Whether that
-    // counts as a dropped frame or as "nothing left" also differs between zstd
-    // builds (Electron 44's Node 24 reports 0), so only the surviving text is
-    // asserted here.
+  it('keeps the whole frames before a torn trailing frame', async () => {
+    // A writer still appending leaves a partial frame at the end. What the
+    // decoder does with it differs between zstd builds: Node 26 drops it,
+    // Node 22/24 emit a partial line. Either way the whole frames survive and
+    // the partial line never becomes a record.
     const whole = multiFrame('{"a":1}\n', '{"b":2}\n')
-    expect(decodeZstdFrames(whole.subarray(0, whole.length - 3)).text).toBe('{"a":1}\n')
+    const text = decodeZstdFrames(whole.subarray(0, whole.length - 3)).text
+    expect(text.startsWith('{"a":1}\n')).toBe(true)
+    const { records } = await parseDshTranscript(text + '\n' + jsonl(message({ id: 'm1', seq: 1, input: 10 })))
+    expect(records.map((r) => r.identity)).toEqual(['id:m1'])
   })
 
   it('reports a non-empty input with no frame at all as undecodable', () => {
