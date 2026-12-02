@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { EASE_OUT } from '@/lib/ease'
 import { Copy, Minus, Monitor, Moon, Settings, Square, Sun, X } from 'lucide-react'
@@ -33,6 +33,13 @@ const NOTIF_PREVIEW_COUNT = 4
 /** "Don't ask again" choice remembered for the current app run only */
 let rememberedClose: 'tray' | 'quit' | null = null
 
+/**
+ * Upper bound for the tray hide after the close dialog's exit fade. The fade
+ * itself is 150ms; this only fires if onExitComplete never reports back, so a
+ * lost animation can never leave the window on screen against the user's choice.
+ */
+const HIDE_FALLBACK_MS = 600
+
 /** Windows-style caption button: full header height, edge-to-edge hover fill */
 const CAPTION_BTN = 'flex h-full w-12 items-center justify-center text-muted-foreground transition-colors'
 
@@ -58,6 +65,9 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   // Styled close confirmation ("tray or quit"), driven by caption X and Alt+F4
   const [closeOpen, setCloseOpen] = useState(false)
   const [dontAskAgain, setDontAskAgain] = useState(false)
+  // Set when "to tray" was chosen while the dialog was up: the window hides
+  // only after the exit fade has run (see hideWindowAfterExit).
+  const hideAfterExit = useRef(false)
   // Update badge on the settings gear: an available/downloading/downloaded
   // release stays visible on every page (the toast alone is dismissible and
   // only fires after a full download)
@@ -77,11 +87,44 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
     setCloseOpen(false)
     const bridge = window.desktopBridge
     if (!bridge) return
-    if (choice === 'quit') void bridge.quitApp()
-    else void bridge.hideWindow()
+    if (choice === 'quit') {
+      void bridge.quitApp()
+      return
+    }
+    // A hidden window gets no animation frames, so hiding while the dialog's
+    // exit fade is still running freezes it at full opacity — and the leftover
+    // dialog flashes on the next tray show. With the dialog up (this run's
+    // first choice) the hide waits for the fade; the remembered-choice path
+    // has nothing on screen to fade and hides at once — unless a fade-time
+    // hide is already queued (a second X mid-fade), which must not be raced.
+    if (!closeOpen) {
+      if (!hideAfterExit.current) void bridge.hideWindow()
+      return
+    }
+    hideAfterExit.current = true
+    window.setTimeout(() => {
+      if (!hideAfterExit.current) return
+      hideAfterExit.current = false
+      void bridge.hideWindow()
+    }, HIDE_FALLBACK_MS)
+  }
+  // AnimatePresence reports the exit here with the node already removed; one
+  // more frame is awaited so the compositor holds a dialog-free frame before
+  // the window goes away — hiding on the stale frame would replay the dialog
+  // for a frame on the next show.
+  const hideWindowAfterExit = () => {
+    if (!hideAfterExit.current) return
+    hideAfterExit.current = false
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => void window.desktopBridge?.hideWindow()),
+    )
   }
   // Entry point for both the caption X and the intercepted native close
   const requestClose = () => {
+    // A tray hide is already queued behind the dialog's fade: a second close
+    // request (X again, Alt+F4) must not reopen the dialog over it, or the
+    // window would hide with the dialog showing.
+    if (hideAfterExit.current) return
     if (rememberedClose) {
       runCloseChoice(rememberedClose)
       return
@@ -291,7 +334,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
 
       {/* Tray-or-quit confirmation: matches the app theme instead of a native
           message box; Escape cancels, "don't ask again" holds for this run */}
-      <AnimatePresence>
+      <AnimatePresence onExitComplete={hideWindowAfterExit}>
         {closeOpen && (
           <motion.div
             className="fixed inset-0 z-[999] flex items-center justify-center bg-black/40 backdrop-blur-[2px] [app-region:no-drag]"
