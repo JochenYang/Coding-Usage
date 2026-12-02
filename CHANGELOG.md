@@ -10,6 +10,20 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.11.7] - 2026-12-02
+
+### 中文
+- 界面过渡更连续：切换页面时旧页淡出、新页自侧栏一侧滑入（滚动位置跨页保留）；「添加账号 / 添加套餐计划」下拉改为两列网格，面板自按钮展开、条目按行淡入、高亮随指针在条目间滑动；编辑账号的抽屉从点击的那一行展开、关闭时缩回；趋势页的分段控件用一个滑动的胶囊标记选中项；删除账号后下方的行平滑上移；确认弹窗（关闭窗口的「托盘 / 退出」、清除历史用量）从触发它的按钮展开、关闭时缩回。系统开启「减少动态效果」时以上全部退为淡入淡出
+- 修复：关闭窗口选「最小化到托盘」后，从托盘点开主界面时会闪现一帧关闭对话框的残影。原因是窗口在对话框淡出完成前就被隐藏，而隐藏的窗口拿不到动画帧；现在等淡出完成、再等一帧后才隐藏（600 毫秒兜底，异常情况下窗口仍会隐藏）
+- 修复：默认 1280 宽的窗口下概览页退回单列、「用量趋势」图被拉到全宽并放大一倍。窗口尺寸改按内容区计算（此前的 1280 是外框，页面实际只有 1277 像素，刚好差 Tailwind 断点 3 像素）；概览首行与底部三卡从 1240 像素起并排，不再出现「上横排、下堆叠」
+- 首次启动后几秒内点界面发卡：dsh 转录读取（约 11 万帧 zstd 逐帧解压加逐行解析，此前在主线程同步占住约 5 秒）移到工作线程，主线程在首轮扫描期间的空闲占比从 34–40% 升到 92%；首轮数据到达界面时的一记 294 毫秒长任务也随之消失。统计口径与数字不变——工作线程与主线程两条路径的结果已逐一比对相同；工作线程不可用时自动回退到主线程读取
+
+### English
+- More continuous transitions: switching pages fades the old page out while the next slides in from the rail's side (scroll position is kept); the "Add account / Add plan" dropdown is a two-column grid that unfolds from its button with items fading in row by row and one highlight gliding between them; the account drawer grows out of the row that was clicked and shrinks back on close; the trends page segmented controls mark the selection with a gliding pill; deleting an account glides the rows below up; confirm dialogs (the close window "tray / quit" choice, clearing usage history) unfold from the button that opened them and shrink back on close. With the system's reduced-motion setting on, all of this degrades to fades
+- Fixed: after closing to the tray, reopening the main window flashed a leftover frame of the close dialog. The window was hidden before the dialog's exit fade finished, and a hidden window gets no animation frames; the hide now waits for the fade plus one more frame (with a 600 ms fallback so the window still hides if the animation is lost)
+- Fixed: at the default 1280 px window width the overview fell back to a single column and the usage-trend chart stretched full width at double size. The window size is now measured by its content area (the old 1280 was the OS frame, leaving the page 1277 px — three pixels short of Tailwind's breakpoint); the overview's first row and bottom row go side by side from 1240 px, so a horizontal top row over a stacked bottom row no longer appears
+- The UI no longer stalls for the first seconds after launch: the DSH transcript read (about 100k zstd frames decoded one by one plus a line-by-line parse, which used to hold the main thread for ~5 s) runs on a worker thread; the main thread's idle share during the first scan rises from 34–40% to 92%, and the 294 ms long task that hit the UI when the first results arrived is gone. Numbers are unchanged — the worker and main-thread paths were compared and match; the read falls back to the main thread if the worker is unavailable
+
 ## [v0.11.6] - 2026-12-01
 
 ### 中文
