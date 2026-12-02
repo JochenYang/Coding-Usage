@@ -107,6 +107,15 @@ describe('decodeZstdFrames', () => {
     expect(decodeZstdFrames(Buffer.concat([good1, corrupt, good2])).text).toBe('one\ntwo\n')
   })
 
+  it('keeps the whole frames before a torn trailing frame', () => {
+    // A writer still appending leaves a partial frame at the end. Whether that
+    // counts as a dropped frame or as "nothing left" also differs between zstd
+    // builds (Electron 44's Node 24 reports 0), so only the surviving text is
+    // asserted here.
+    const whole = multiFrame('{"a":1}\n', '{"b":2}\n')
+    expect(decodeZstdFrames(whole.subarray(0, whole.length - 3)).text).toBe('{"a":1}\n')
+  })
+
   it('reports a non-empty input with no frame at all as undecodable', () => {
     // Deterministic on every build: nothing here is a zstd frame
     expect(decodeZstdFrames(Buffer.from('broken-without-magic'))).toEqual({ text: '', droppedFrames: 1 })
@@ -115,8 +124,8 @@ describe('decodeZstdFrames', () => {
 })
 
 describe('parseDshTranscript', () => {
-  it('reads camelCase usage and the serving channel from the message source', () => {
-    const { records } = parseDshTranscript(jsonl(header(), message({ id: 'm1', input: 1000, output: 20, cacheRead: 500 })))
+  it('reads camelCase usage and the serving channel from the message source', async () => {
+    const { records } = await parseDshTranscript(jsonl(header(), message({ id: 'm1', input: 1000, output: 20, cacheRead: 500 })))
     expect(records).toHaveLength(1)
     expect(records[0]).toMatchObject({
       identity: 'id:m1',
@@ -128,8 +137,8 @@ describe('parseDshTranscript', () => {
     })
   })
 
-  it('skips the parent prefix a fork copied (seq below seedLength)', () => {
-    const { records } = parseDshTranscript(
+  it('skips the parent prefix a fork copied (seq below seedLength)', async () => {
+    const { records } = await parseDshTranscript(
       jsonl(
         header(10),
         message({ id: 'copied', seq: 5, input: 900 }),
@@ -139,10 +148,10 @@ describe('parseDshTranscript', () => {
     expect(records.map((r) => r.identity)).toEqual(['id:own'])
   })
 
-  it('honours the v4 seeded-fork boundary (`session/end-seed` with inherited)', () => {
+  it('honours the v4 seeded-fork boundary (`session/end-seed` with inherited)', async () => {
     // Real DSH v4 data marks the copied prefix this way, not with header.seedLength;
     // ignoring it billed the whole inherited prefix to the child session.
-    const { records } = parseDshTranscript(
+    const { records } = await parseDshTranscript(
       jsonl(
         header(),
         message({ id: 'inherited', seq: 1, input: 900 }),
@@ -153,8 +162,8 @@ describe('parseDshTranscript', () => {
     expect(records.map((r) => r.identity)).toEqual(['id:own'])
   })
 
-  it('counts attempts and compaction summaries, and ignores usage-less events', () => {
-    const { records } = parseDshTranscript(
+  it('counts attempts and compaction summaries, and ignores usage-less events', async () => {
+    const { records } = await parseDshTranscript(
       jsonl(
         header(),
         { type: 'step/start', seq: 1, time: nowMs(), data: { turn: 1, step: 1 } },
@@ -166,8 +175,8 @@ describe('parseDshTranscript', () => {
     expect(records.map((r) => r.identity)).toEqual(['id:m1', ''])
   })
 
-  it('attributes a compaction summary to the channel on `data`, not `dsh/unknown`', () => {
-    const { records } = parseDshTranscript(
+  it('attributes a compaction summary to the channel on `data`, not `dsh/unknown`', async () => {
+    const { records } = await parseDshTranscript(
       jsonl(header(), {
         type: 'compaction/summary',
         seq: 2,
@@ -178,16 +187,16 @@ describe('parseDshTranscript', () => {
     expect(records[0]).toMatchObject({ providerId: 'opencode-go', modelId: 'deepseek-v4.1-flash' })
   })
 
-  it('keeps the final snapshot when one message id is appended twice', () => {
-    const { records } = parseDshTranscript(
+  it('keeps the final snapshot when one message id is appended twice', async () => {
+    const { records } = await parseDshTranscript(
       jsonl(header(), message({ id: 'm1', seq: 2, input: 10 }), message({ id: 'm1', seq: 3, input: 100 })),
     )
     expect(records).toHaveLength(1)
     expect(records[0]!.input).toBe(100)
   })
 
-  it('keeps parsing around an unparsable line and claims nothing for it', () => {
-    const { records, claimedKeys } = parseDshTranscript(
+  it('keeps parsing around an unparsable line and claims nothing for it', async () => {
+    const { records, claimedKeys } = await parseDshTranscript(
       `${jsonl(header(), message({ id: 'm1', seq: 2, input: 10 }))}{not json\n` +
         jsonl(message({ id: 'm2', seq: 3, input: 20 })),
       's',
@@ -196,8 +205,8 @@ describe('parseDshTranscript', () => {
     expect(claimedKeys).toEqual(['s#2', 's#3'])
   })
 
-  it('does not claim a stub line, so the store can supply the real report', () => {
-    const { records, claimedKeys } = parseDshTranscript(
+  it('does not claim a stub line, so the store can supply the real report', async () => {
+    const { records, claimedKeys } = await parseDshTranscript(
       jsonl(header(), message({ id: 'm1', seq: 2, input: 0, output: 0 })),
       's',
     )

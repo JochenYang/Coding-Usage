@@ -14,9 +14,9 @@
 
 ```bash
 npm install
-npm run dev        # electron-vite dev（Electron 应用，HMR）
+npm run dev        # electron-vite dev（Electron 应用，HMR；启动时预转换各页面模块，首访路由不再等 Vite 现场转换）
 npm run dev:web    # vite dev server，http://localhost:5173（仅渲染层，桌面能力降级）
-npm run build      # electron-vite build → dist-electron/（main+preload CJS）+ dist/（渲染层）
+npm run build      # electron-vite build → dist-electron/（main + preload + dsh-worker CJS）+ dist/（渲染层）
 npm run build:web  # vite build → dist/（纯浏览器产物）
 npm run preview    # 预览 web dist/
 npm run dist:win   # electron-vite build && electron-builder --win（NSIS + portable）

@@ -79,6 +79,13 @@ const MAX_FRAME_RETRY = 4
 /** Ceiling on one frame's decompressed size (real frames stay in the KB range) */
 const MAX_FRAME_OUTPUT_BYTES = 64 * 1024 * 1024
 
+/**
+ * Lines parsed per slice before `parseDshTranscript` yields the main thread.
+ * A line is a few hundred bytes, so a slice is well under one frame budget
+ * while keeping the ~120 yields per 500k-line transcript cheap.
+ */
+const PARSE_CHUNK_LINES = 4000
+
 /** What one transcript contributed, and which store rows it already accounts for */
 export interface ParsedTranscript {
   records: UsageRecord[]
@@ -163,8 +170,17 @@ function splitModel(provider: string, model: string): { providerId: string; mode
  * O(n²) decompression storm), and a frame that still fails is skipped so one bad
  * append cannot void the session.
  *
+ * Deliberately not `createZstdDecompress()`: on Electron 44's Node 24.18 a
+ * stream fed a multi-frame buffer ends after the FIRST frame with no error
+ * (host Node 26 decodes all of them), so a "streaming fast path" would silently
+ * keep 1/50 of every transcript while reporting `droppedFrames: 0`. Feeding
+ * frame slices one `write()` at a time decodes correctly but costs the same
+ * as the synchronous loop below, so there is nothing to gain from the stream.
+ *
  * `droppedFrames > 0` means the transcript is incomplete — the caller must not
- * treat the session as fully accounted for in that case.
+ * treat the session as fully accounted for in that case. A torn or corrupt
+ * frame that some zstd builds decode as "nothing left" reports 0 here (Node 24
+ * does, Node 26 counts it); the surviving text is the same on both.
  */
 export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: number } {
   const offsets: number[] = []
@@ -225,7 +241,7 @@ export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: nu
  *
  * Exported for unit tests; `readDshUsage` is the only production caller.
  */
-export function parseDshTranscript(text: string, sessionId = ''): ParsedTranscript {
+export async function parseDshTranscript(text: string, sessionId = ''): Promise<ParsedTranscript> {
   const records: UsageRecord[] = []
   // identity → index in `records`, so a later snapshot of the same generation
   // replaces the earlier one instead of being dropped
@@ -234,11 +250,15 @@ export function parseDshTranscript(text: string, sessionId = ''): ParsedTranscri
 
   // First pass: collect the lines and the seeded-fork boundary. The boundary
   // event sits *after* the events it covers (a v4 child appends its inherited
-  // prefix first), so it cannot be discovered while streaming.
+  // prefix first), so it cannot be discovered while streaming. This pass is
+  // where the time goes (JSON.parse per line over tens of MB), so it yields the
+  // main thread every PARSE_CHUNK_LINES lines; the passes below work on the
+  // parsed objects and are cheap by comparison.
   let seedLength = 0
   let headerRead = false
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim()
+  const rawLines = text.split('\n')
+  for (let i = 0; i < rawLines.length; i++) {
+    const trimmed = rawLines[i].trim()
     if (!trimmed) continue
     let parsed: unknown
     try {
@@ -256,6 +276,7 @@ export function parseDshTranscript(text: string, sessionId = ''): ParsedTranscri
     if (str(entry.type) === 'session/end-seed' && asRecord(entry.data)?.inherited === true) {
       seedLength = num(entry.seq)
     }
+    if ((i + 1) % PARSE_CHUNK_LINES === 0) await new Promise<void>((resolve) => setImmediate(resolve))
   }
 
   // Second pass: the billable events
@@ -445,7 +466,8 @@ async function readTranscriptText(path: string): Promise<{ text: string; dropped
  * Parsed sessions, keyed by path and invalidated by inode/ctime/mtime/size.
  *
  * Decompressing and parsing ~140 MB of transcripts costs seconds of CPU on the
- * main process (`readFile` is async, the decode is not). A scan runs every few
+ * main process (`readFile` is async, the decode is not; the parse yields every
+ * PARSE_CHUNK_LINES lines). A scan runs every few
  * minutes and almost every file is unchanged in between, so the *parsed records*
  * are cached instead of the decoded text: records are a few MB where the text is
  * hundreds, and the cache turns a repeat scan into a stat per file. Appends touch
@@ -492,7 +514,7 @@ async function loadSession(
     ctimeMs: info.ctimeMs,
     mtimeMs: info.mtimeMs,
     size: info.size,
-    parsed: parseDshTranscript(text.text, sessionId),
+    parsed: await parseDshTranscript(text.text, sessionId),
     droppedFrames: text.droppedFrames,
   }
   if (sessionCache.size >= MAX_CACHED_SESSIONS) sessionCache.clear()

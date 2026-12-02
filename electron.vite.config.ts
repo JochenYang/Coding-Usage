@@ -33,8 +33,11 @@ export default defineConfig({
       emptyOutDir: false,
       rollupOptions: {
         // Entry keeps a './' prefix: bare 'electron/main.ts' would collide with
-        // the default external pattern /^electron\/.+/ (electron subpath import)
-        input: './electron/main.ts',
+        // the default external pattern /^electron\/.+/ (electron subpath import).
+        // dsh-worker is the thread the DSH transcript reader runs on (see
+        // electron/dsh-worker-client.ts): a separate entry so it is its own
+        // file next to main.cjs, which `new Worker()` loads by path.
+        input: { main: './electron/main.ts', 'dsh-worker': './electron/dsh-worker.ts' },
         // Force CommonJS with an explicit .cjs extension: the project ships
         // "type": "module", so a plain .js entry would be misread as ESM.
         output: { format: 'cjs', entryFileNames: '[name].cjs' },
@@ -72,7 +75,12 @@ export default defineConfig({
         { find: /^@lobehub\/ui$/, replacement: path.resolve(__dirname, 'src/components/logos/lobehub-ui.ts') },
       ],
     },
-    server: { watch: { ignored: WATCH_IGNORED } },
+    // Pre-transform the page chunks when the dev server starts. Without this
+    // the first visit to a route pays Vite's on-demand transform of that page
+    // and its imports (300–650 ms per page on this machine), which reads as
+    // "navigation stutters" only in dev — the shipped build loads a finished
+    // chunk in 30–60 ms. Production is unaffected.
+    server: { watch: { ignored: WATCH_IGNORED }, warmup: { clientFiles: ['./src/pages/*.tsx'] } },
     define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   },
 })

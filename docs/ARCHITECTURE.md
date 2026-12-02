@@ -113,7 +113,9 @@ electron/
                           # Trae CN：登录解密探针 / SQLCipher 本地用量
   codebuddy-usage.ts / qoder-usage.ts / cindy-usage.ts / dsh-usage.ts / workbuddy-aliases.ts
                           # tokscale 覆盖不到或读不可靠的本地用量来源（qoder / cindy 各自分国内、国际两行；
-                          # dsh 自己读多帧 zstd 转录 + DSH 应用自己的用量插件存储：tokscale 的 dsh 读者
+                          # dsh 自己读多帧 zstd 转录（逐帧同步解压——Electron 44 的 Node 24 上流式解压只回首帧且不报错，
+                          # 不能用；解析每 4000 行让出线程），整条读取在 dsh-worker.ts 线程里跑，主线程只在
+                          # worker 不可用时回退本线程读 + DSH 应用自己的用量插件存储：tokscale 的 dsh 读者
                           # 遇到一个坏事件会丢弃整份会话，而转录只覆盖仍在磁盘的会话；
                           # cindy 按文件增量读——Pi 只追加不重写，首轮分块读全文（复用一块读缓冲）并记下游标与归因状态，
                           # 之后每轮只读新增字节，文件变小或首行 session 头变了就整文件重读；

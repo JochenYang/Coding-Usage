@@ -92,6 +92,7 @@ import { readQoderUsage } from './qoder-usage'
 import { readTraeLocalUsage } from './trae-local-usage'
 import { reconcileProviderAttribution } from './provider-reconcile'
 import { readDshUsage } from './dsh-usage'
+import { readDshUsageInWorker, stopDshWorker } from './dsh-worker-client'
 import { ensureWorkbuddyAliases } from './workbuddy-aliases'
 import { decodeNonAsciiIds, ensureScannableModelIds } from './model-id-sanitize'
 import { ilinkBeginLogin, ilinkPollActivation, ilinkPollLogin } from './weixin-ilink'
@@ -955,8 +956,11 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
     // 1.26 B-token session, a third of the agent's usage. `dsh` is therefore no
     // longer in TOKSCALE_CLIENTS, which is why this payload is merged even when
     // a scan does report the client (a stale tokscale would double count).
+    // The read runs on a worker thread so the seconds of zstd/JSON work do not
+    // stall the main thread's IPC right after launch; the main-thread read is
+    // the fallback when the worker is unavailable.
     dsh: () =>
-      readDshUsage(homedir()).then((payload) =>
+      readDshUsageInWorker(homedir(), () => readDshUsage(homedir())).then((payload) =>
         payload == null ? null : { client: 'dsh', payload, mergeAlways: true },
       ),
     // Cindy runs Pi on its own agent home (`%APPDATA%/Cindy/pi-agent-home` on
@@ -2151,6 +2155,7 @@ if (!gotSingleInstanceLock) {
     if (mainWindow && !mainWindow.isDestroyed()) rememberBounds(mainWindow)
     background?.stop()
     void stopIlinkSession()
+    stopDshWorker()
     closeUsageStore()
     // The quota cache is written on a short delay, and Electron does not await
     // a promise here; write synchronously so a quit cannot drop the reading the
