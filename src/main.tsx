@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MotionConfig } from 'motion/react'
 import './index.css'
 import App from './App'
 import { LocaleProvider, dictFor, loadInitialLocale } from './i18n/LocaleProvider'
@@ -25,12 +26,18 @@ if (skipSplashFor(window.location.search, window.location.hash)) {
 // LocaleProvider must wrap ThemeProvider so ThemeProvider's children (Header)
 // can call useLocale() if needed in the future, and so the language switcher
 // persists independently of the theme.
+// MotionConfig is the app-wide floor for reduced motion: every motion
+// transform/layout animation lands instantly when the OS asks for less motion,
+// opacity fades stay. Components still read useReducedMotion() themselves for
+// finer downgrades (a drawer fades instead of sliding, lists do not stagger).
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LocaleProvider>
-      <ThemeProvider>
-        <App />
-      </ThemeProvider>
-    </LocaleProvider>
+    <MotionConfig reducedMotion="user">
+      <LocaleProvider>
+        <ThemeProvider>
+          <App />
+        </ThemeProvider>
+      </LocaleProvider>
+    </MotionConfig>
   </StrictMode>,
 )

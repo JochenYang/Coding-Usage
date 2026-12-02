@@ -13,8 +13,8 @@ import { cn } from '@/lib/cn'
 export interface ProvidersPageProps {
   /** Open the account drawer in create mode for a provider (index = append slot) */
   onAddAccount: (providerId: string, newIndex: number) => void
-  /** Open the account drawer for an existing entry */
-  onEditAccount: (providerId: string, index: number) => void
+  /** Open the account drawer for an existing entry; `origin` is the clicked row */
+  onEditAccount: (providerId: string, index: number, origin?: Element | null) => void
 }
 
 /**
@@ -50,7 +50,7 @@ function ProviderCard({
 }: {
   def: ProviderDef
   onAddAccount: (providerId: string, newIndex: number) => void
-  onEditAccount: (providerId: string, index: number) => void
+  onEditAccount: (providerId: string, index: number, origin?: Element | null) => void
 }) {
   const t = useT()
   const { settings, results } = useData()
@@ -88,7 +88,7 @@ function ProviderCard({
               <button
                 key={`${def.id}-${i}`}
                 type="button"
-                onClick={() => onEditAccount(def.id, i)}
+                onClick={(e) => onEditAccount(def.id, i, e.currentTarget)}
                 className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted"
               >
                 <span

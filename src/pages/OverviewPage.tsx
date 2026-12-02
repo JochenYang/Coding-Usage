@@ -41,8 +41,8 @@ export function OverviewPage({
   onEditAccount,
   onViewAllAlerts,
 }: {
-  /** Open the account drawer for a specific row ("providerId-index") */
-  onEditAccount: (providerId: string, index: number) => void
+  /** Open the account drawer for a specific row ("providerId-index"); `origin` is the clicked row */
+  onEditAccount: (providerId: string, index: number, origin?: Element | null) => void
   /** Jump to the alerts page */
   onViewAllAlerts: () => void
 }) {
@@ -196,7 +196,7 @@ export function OverviewPage({
 
   return (
     // The mascot in the page's bottom-right corner is the shell's (it sits on
-    // the shell's footer wave); this page only lays out its cards
+    // the shell's footer wave); this page only lays out its cards.
     <div className="space-y-4">
       <div className="flex flex-col gap-4 xl:flex-row">
         <div className="min-w-0 flex-1">
@@ -228,9 +228,9 @@ export function OverviewPage({
         <div className="min-w-0 xl:col-span-4">
           <RecentActivity
             items={activity}
-            onEdit={(rowKey) => {
+            onEdit={(rowKey, origin) => {
               const split = rowKey.lastIndexOf('-')
-              onEditAccount(rowKey.slice(0, split), Number(rowKey.slice(split + 1)))
+              onEditAccount(rowKey.slice(0, split), Number(rowKey.slice(split + 1)), origin)
             }}
             onViewAll={onViewAllAlerts}
             className="h-full"

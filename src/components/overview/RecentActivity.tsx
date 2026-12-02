@@ -18,7 +18,8 @@ export interface ActivityItem {
 export interface RecentActivityProps {
   /** Already capped by the caller (dashboard shows a handful, not the full log) */
   items: ActivityItem[]
-  onEdit: (rowKey: string) => void
+  /** `origin` is the clicked row, so the editor drawer can grow out of it */
+  onEdit: (rowKey: string, origin?: Element | null) => void
   onViewAll: () => void
   className?: string
 }
@@ -76,7 +77,7 @@ export function RecentActivity({ items, onEdit, onViewAll, className }: RecentAc
             <li key={item.key}>
               <button
                 type="button"
-                onClick={() => (item.editKey ? onEdit(item.editKey) : onViewAll())}
+                onClick={(e) => (item.editKey ? onEdit(item.editKey, e.currentTarget) : onViewAll())}
                 className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
               >
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', DOT[item.level])} aria-hidden />

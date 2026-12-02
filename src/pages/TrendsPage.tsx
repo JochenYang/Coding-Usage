@@ -1,5 +1,6 @@
 import { Activity, Coins, Database, Gauge, Hash, TrendingUp } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
 import { useData } from '@/lib/data-context'
 import { useT } from '@/i18n/useT'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -63,6 +64,61 @@ const CUMULATIVE_ROWS = 30
  * selector narrows the window but never subdivides it, and "output speed" is a
  * weighted estimate rather than a measured generation rate (see speedHint).
  */
+const PILL_SPRING = { type: 'spring', stiffness: 360, damping: 27, mass: 0.9 } as const
+
+/**
+ * Segmented control whose selected background is one shared element that
+ * glides between options (the rail highlight's spring), instead of each
+ * option repainting its own background on selection. Reduced motion lands it
+ * at once through MotionConfig; the explicit transition keeps that local too.
+ */
+function SegmentedPill<T extends string | number | null>({
+  value,
+  options,
+  onChange,
+  label,
+  pillId,
+}: {
+  value: T
+  options: ReadonlyArray<readonly [T, string]>
+  onChange: (v: T) => void
+  label: string
+  /** Unique per control: two pills on one page must not share a layout id */
+  pillId: string
+}) {
+  const reduce = useReducedMotion()
+  return (
+    <div role="tablist" aria-label={label} className="flex items-center gap-0.5 rounded-full bg-muted p-1">
+      {options.map(([v, text]) => {
+        const selected = value === v
+        return (
+          <button
+            key={String(v)}
+            role="tab"
+            aria-selected={selected}
+            type="button"
+            onClick={() => onChange(v)}
+            className={cn(
+              'relative rounded-full px-3 py-1.5 text-xs transition-colors',
+              selected ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {selected && (
+              <motion.span
+                layoutId={pillId}
+                aria-hidden
+                className="absolute inset-0 rounded-full bg-card shadow-sm"
+                transition={reduce ? { duration: 0 } : PILL_SPRING}
+              />
+            )}
+            <span className="relative">{text}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function TrendsPage() {
   const t = useT()
   const { agentUsage, agentDailySeries, sections, settings } = useData()
@@ -359,23 +415,13 @@ export function TrendsPage() {
           itself — it selects what that one chart plots, so it belongs there. */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{t.trends.rangeLabel}</span>
-        <div role="tablist" aria-label={t.trends.rangeLabel} className="flex items-center gap-0.5 rounded-full bg-muted p-1">
-          {RANGE_DAYS.map((r) => (
-            <button
-              key={String(r)}
-              role="tab"
-              aria-selected={range === r}
-              type="button"
-              onClick={() => setRange(r)}
-              className={cn(
-                'rounded-full px-3 py-1.5 text-xs transition-colors',
-                range === r ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {r === null ? t.trends.rangeAll : t.trends.rangeDays(r)}
-            </button>
-          ))}
-        </div>
+        <SegmentedPill
+          value={range}
+          onChange={setRange}
+          label={t.trends.rangeLabel}
+          pillId="trends-range-pill"
+          options={RANGE_DAYS.map((r) => [r, r === null ? t.trends.rangeAll : t.trends.rangeDays(r)] as const)}
+        />
       </div>
 
       {/* KPI row */}
@@ -521,32 +567,16 @@ export function TrendsPage() {
                 above the plot already names every series in it. */}
             {activeView === 'byModel' && <span className="text-[11px] text-subtle">{t.trends.chartSplitHint}</span>}
             {modelUiEnabled && (
-            <div
-              role="tablist"
-              aria-label={t.trends.viewAggregate}
-              className="flex items-center gap-0.5 rounded-full bg-muted p-1"
-            >
-              {(
-                [
+              <SegmentedPill
+                value={view}
+                onChange={setView}
+                label={t.trends.viewAggregate}
+                pillId="trends-view-pill"
+                options={[
                   ['aggregate', t.trends.viewAggregate],
                   ['byModel', t.trends.viewByModel],
-                ] as const
-              ).map(([v, label]) => (
-                <button
-                  key={v}
-                  role="tab"
-                  aria-selected={view === v}
-                  type="button"
-                  onClick={() => setView(v)}
-                  className={cn(
-                    'rounded-full px-3 py-1.5 text-xs transition-colors',
-                    view === v ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+                ]}
+              />
             )}
           </div>
         </div>

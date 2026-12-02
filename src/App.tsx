@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DataProvider, useData } from './lib/data-context'
 import { parseHash, useView, type View } from './lib/router'
+import { EASE_OUT } from './lib/ease'
 import { AppShell } from './components/layout/AppShell'
 import { AccountDrawer } from './components/account/AccountDrawer'
 import { getProvider } from './providers/registry'
@@ -78,10 +80,20 @@ interface EditorTarget {
   idx: number
   /** create = always append (used by "add account" flows, incl. save-and-continue) */
   mode: 'edit' | 'create'
+  /** Viewport y of the row the drawer grows out of (see Drawer's originY) */
+  originY?: number
+}
+
+/** Vertical centre of the clicked row, for the drawer's transform origin */
+function centreYOf(el: Element | null | undefined): number | undefined {
+  if (!el) return undefined
+  const rect = el.getBoundingClientRect()
+  return Math.round(rect.top + rect.height / 2)
 }
 
 function Shell() {
   const [view, navigate] = useView()
+  const reduce = useReducedMotion()
   const {
     settings,
     updateSettings,
@@ -98,9 +110,9 @@ function Shell() {
     return bridge.onOpenAlerts(() => navigate('alerts'))
   }, [navigate])
 
-  const openEditor = (pid: string, idx: number) => {
+  const openEditor = (pid: string, idx: number, origin?: Element | null) => {
     beginSettingsEdit()
-    setEditor({ pid, idx, mode: 'edit' })
+    setEditor({ pid, idx, mode: 'edit', originY: centreYOf(origin) })
   }
   // Create mode targets the append slot at pick time; the drawer keeps an empty
   // form across "save & continue" so consecutive saves each append.
@@ -130,26 +142,55 @@ function Shell() {
     updateSettings({ ...settings, providers: { ...settings.providers, [editor.pid]: entries } })
   }
 
+  const pageFor = (v: View) => {
+    switch (v) {
+      case 'overview':
+        return <OverviewPage onEditAccount={openEditor} onViewAllAlerts={() => navigate('alerts')} />
+      case 'agents':
+        return <AgentsPage />
+      case 'accounts':
+        return <AccountsPage onEditAccount={openEditor} onAddAccount={openCreateEditor} />
+      case 'providers':
+        return <ProvidersPage onAddAccount={openCreateEditor} onEditAccount={openEditor} />
+      case 'plans':
+        return <PlansPage onAddAccount={openCreateEditor} />
+      case 'alerts':
+        return <AlertsPage />
+      case 'settings':
+        return <SettingsPage />
+      case 'usage-stats':
+        return <UsageStatsPage />
+      case 'cost-analysis':
+        return <CostAnalysisPage />
+      case 'trends':
+        return <TrendsPage />
+      case 'integrations':
+        return <IntegrationsPage />
+    }
+  }
+
   return (
     <AppShell view={view} navigate={navigate}>
+      {/* Page switch: the outgoing page only fades (the scroll offset is kept,
+          so it may leave the viewport before it is gone) while the next one
+          slides in from the rail's side. popLayout lifts the outgoing page
+          out of flow so the two overlap without a layout jump; the commit
+          itself waits for the next chunk (startTransition above), so the old
+          page never fades to a blank. Motion, not the View Transitions API:
+          a view transition snapshots the whole viewport, which would freeze
+          the sidebar's live capsule glide behind the page animation. */}
       <Suspense fallback={null}>
-        {view === 'overview' && (
-          <OverviewPage onEditAccount={openEditor} onViewAllAlerts={() => navigate('alerts')} />
-        )}
-        {view === 'agents' && <AgentsPage />}
-        {view === 'accounts' && (
-          <AccountsPage onEditAccount={openEditor} onAddAccount={openCreateEditor} />
-        )}
-        {view === 'providers' && (
-          <ProvidersPage onAddAccount={openCreateEditor} onEditAccount={openEditor} />
-        )}
-        {view === 'plans' && <PlansPage onAddAccount={openCreateEditor} />}
-        {view === 'alerts' && <AlertsPage />}
-        {view === 'settings' && <SettingsPage />}
-        {view === 'usage-stats' && <UsageStatsPage />}
-        {view === 'cost-analysis' && <CostAnalysisPage />}
-        {view === 'trends' && <TrendsPage />}
-        {view === 'integrations' && <IntegrationsPage />}
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={view}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, x: -12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, transition: { duration: reduce ? 0.15 : 0.12, ease: EASE_OUT } }}
+            transition={reduce ? { duration: 0.15 } : { duration: 0.22, ease: EASE_OUT, delay: 0.06 }}
+          >
+            {pageFor(view)}
+          </motion.div>
+        </AnimatePresence>
       </Suspense>
 
       {editor && editorDef && (
@@ -170,6 +211,7 @@ function Shell() {
               : undefined
           }
           onClose={closeEditor}
+          originY={editor.originY}
         />
       )}
     </AppShell>

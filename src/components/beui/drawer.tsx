@@ -30,6 +30,13 @@ export interface DrawerProps {
   backdropClassName?: string
   ariaLabel?: string
   dismissable?: boolean
+  /**
+   * Viewport y of the element the drawer opens from (the list row that was
+   * clicked). The panel then scales out of that row's centre as it slides in,
+   * and shrinks back toward it on close, instead of treating the whole screen
+   * edge as its origin. Undefined: the panel's own top edge.
+   */
+  originY?: number
 }
 
 const PANEL_SPRING = { type: 'spring', stiffness: 220, damping: 26, mass: 0.9 } as const
@@ -45,9 +52,13 @@ export function Drawer({
   backdropClassName,
   ariaLabel,
   dismissable = true,
+  originY,
 }: DrawerProps) {
   const reduce = useReducedMotion()
   const offscreen = side === 'right' ? '100%' : '-100%'
+  // Scale from the triggering row's height so the panel visibly "comes out"
+  // of it; 0.92 keeps the content's distortion brief and mild.
+  const originScaleY = 0.92
 
   useEffect(() => {
     if (!open) return
@@ -87,17 +98,18 @@ export function Drawer({
             role="dialog"
             aria-modal="true"
             aria-label={ariaLabel}
-            initial={reduce ? { opacity: 0 } : { x: offscreen }}
+            initial={reduce ? { opacity: 0 } : { x: offscreen, scaleY: originScaleY }}
             animate={
               reduce
                 ? { opacity: 1, transition: { duration: 0.2, ease: EASE_OUT } }
-                : { x: 0, transition: { ...PANEL_SPRING, delay: 0.08 } }
+                : { x: 0, scaleY: 1, transition: { ...PANEL_SPRING, delay: 0.08 } }
             }
             exit={
               reduce
                 ? { opacity: 0, transition: { duration: 0.2, ease: EASE_OUT } }
-                : { x: offscreen, transition: EXIT_SPRING }
+                : { x: offscreen, scaleY: originScaleY, transition: EXIT_SPRING }
             }
+            style={{ transformOrigin: `${side === 'right' ? '100%' : '0%'} ${originY ?? 0}px` }}
             className={cn(
               'fixed inset-y-0 z-50 flex w-full max-w-[min(560px,50vw)] flex-col border-l border-border bg-card shadow-[0_30px_60px_-15px_rgba(0,0,0,0.25)] dark:shadow-[0_30px_60px_-15px_rgba(0,0,0,0.6)] sm:min-w-[440px]',
               side === 'right' ? 'right-0' : 'left-0 border-r border-l-0',

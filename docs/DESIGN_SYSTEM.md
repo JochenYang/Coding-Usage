@@ -222,9 +222,30 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
 
 - 缓动权威：`src/lib/ease.ts`（`EASE_OUT` / `EASE_IN_OUT`）。组件只从 `@/lib/ease` 引用曲线，不重复定义。
 - 曲线：`EASE_OUT [0.16,1,0.3,1]`（进入/面板类），`EASE_IN_OUT [0.45,0,0.55,1]`（Loader 节奏）。
-- 弹簧：就近声明在拥有该手势的组件里，不进 `ease.ts`。Drawer 进入 `220/26/0.9`（延迟 80ms，backdrop 先 250ms 淡入）、退出 `260/30`（`drawer.tsx:32,34`）；Switch 的滑块与 Tooltip 各自持有自己的弹簧；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生。
+- 弹簧：就近声明在拥有该手势的组件里，不进 `ease.ts`。Drawer 进入 `220/26/0.9`（延迟 80ms，backdrop 先 250ms 淡入）、退出 `260/30`（`drawer.tsx:32,34`），面板以点击行的竖直中心为 `transform-origin`（`originY`，由页面把行元素传到 Shell 换算）并叠 `scaleY 0.92→1`，关闭时缩回该行；Switch 的滑块与 Tooltip 各自持有自己的弹簧；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生；趋势页两组分段控件（`TrendsPage.tsx` 的 `SegmentedPill`）的选中胶囊是共享 `layoutId` 的色块，以同一组 `360/27/0.9` 在选项间滑动（只做 FLIP，不做侧栏那种速度拉伸）。
 - 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；骨架屏与 spinner 不在同一区块混用；
-  状态切换预留空间防布局跳动。
+  状态切换预留空间防布局跳动。根级 `MotionConfig reducedMotion="user"`（`main.tsx`）是兜底线：系统开启减弱动态
+  效果时所有 motion 的位移、缩放与 layout 动画直接落位，透明度动画保留；组件自己的降级仍更细（抽屉改为 200ms 淡入、
+  菜单去掉 scaleY 与交错、页面切换去掉位移）。
+- 页面切换（`App.tsx`）：旧页只淡出（120ms `EASE_OUT`，不位移——滚动偏移跨页保留，位移会把滚动容器
+  的中部露出来），新页 opacity 0→1 并自侧栏侧 `x: -12px→0` 滑入（220ms `EASE_OUT`，延迟 60ms）；
+  `AnimatePresence mode="popLayout"` 让旧页脱离文档流与新页重叠，commit 本身等下一页块就绪（`startTransition`），
+  所以旧页不会淡到空白。减弱动态效果时去掉位移、改为 150ms 淡入淡出。不用 View Transitions API：它截取整个
+  视口，会把侧栏胶囊的实时滑动冻在快照后面。
+- 添加账号菜单（`AddAccountMenu.tsx`，账户管理与套餐计划共用）：两列网格、面板 448px 宽、条目单行截断——注册表
+  超过二十项后单列会超出窗口高度。面板自触发按钮底边 `scaleY 0.85→1` + opacity 生长（220ms `EASE_OUT`，origin 在按钮
+  一侧），退出 150ms 缩回；条目在面板展开 60ms 后按行（每行两项）以 30ms 交错淡入下浮 4px；高亮是一个共享 `layoutId`
+  的色块随指针或键盘焦点在条目间滑动（spring `visualDuration 0.2 / bounce 0.1`），条目按钮 `isolate` 让高亮压在文字之下。
+  减弱动态效果：面板与条目只做 150ms 淡入淡出，无 scaleY 与位移。刻意不用 Popover（goo 光晕）。
+  注意：dev 的 StrictMode 下 `layoutId` 不做 FLIP、直接跳位，生产构建正常——验收以构建产物为准。
+- 弹窗自触发控件生长（`beui/confirm-dialog.tsx`、标题栏关闭框）：传入触发元素 `originRef` 时，面板挂载后先量自身与
+  控件矩形，由 `use-grow-from.ts` 以 translate + scale 从控件位置展开到居中位置（180ms `EASE_OUT`，正文在 90ms 后淡入），
+  关闭时缩回控件；`motion` 面板此时只管 opacity，transform 归 hook，两者不混用。没传触发元素、或减弱动态效果时，保持
+  居中 `scale 0.96 + y 8` / 纯淡入淡出。
+- 列表重排（账户管理的账号行，`AccountsPage.tsx`）：行的 React key 用条目自身字段的哈希（条目没有 id；用 index 做
+  key 时删中间行会让 React 复用该节点改内容、卸载最后一行，根本没有位移可动）。删除时被删行 `AnimatePresence
+  mode="popLayout"` 淡出 150ms 并脱离文档流，其余行以 `layout="position"`（spring 0.22，无回弹，与 SortableGrid 一致）
+  平滑上移；减弱动态效果时 layout 关闭、只剩淡出。
 - **启动画面**（仅冷启动——本进程第一个窗口——显示，之后重建的窗口不出画面；`index.html` 内联样式，首帧即生效、
   不依赖 bundle；时序在 `src/lib/splash.ts`）：72px 应用图标
   （`build/icon.png`）+ 20px/600 字标「Coding Usage」+ 13px muted slogan（词典 `app.splashSlogan`）。入场顺序：
