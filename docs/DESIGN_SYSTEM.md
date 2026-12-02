@@ -3,6 +3,9 @@
 > 独立样式开发遵循文档。Source of truth 永远是源码：`src/index.css`（Token）
 > 与 `src/components/**`（组件实现）。本文档是其可读映射，发现与源码不一致时以源码为准，
 > 并回更新本文档。
+> 根目录 [DESIGN.md](../DESIGN.md) 是同一套 token 的机器可读镜像（design.md 规范：颜色含暗色、字阶、
+> 间距、圆角、动效时长、组件映射），供编码代理与 `designmd lint` / `export` 使用；改 §2 的 token 或组件
+> 配色时两处同步。
 > 定位：为个人开发者在桌面端长时间监控多家 AI 供应商用量时，提供冷静、高密度、可信的数据仪表盘。
 >
 > 状态：current · 更新触发：视觉方向、Token、组件规格或动效约定变化时。

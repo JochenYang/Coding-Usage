@@ -17,9 +17,14 @@
 1. Project overview: [README.md](./README.md) (English: [README.en-US.md](./README.en-US.md))
 2. Architecture facts: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — read before changing a module
 3. Development and operations: [docs/development.md](./docs/development.md) — commands, tests, release, adding a provider
-4. UI / component spec: [docs/DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md) — read before touching UI
-5. Documentation index: [docs/README.md](./docs/README.md)
-6. Current plans: [docs/plans/](./docs/plans/) — in progress:
+4. Design tokens for coding agents: [DESIGN.md](./DESIGN.md) — machine-readable tokens (colors incl.
+   dark theme, typography, spacing, rounded, motion, component mappings) in the
+   [DESIGN.md format](https://github.com/google-labs-code/design.md); lint with
+   `npx -p @google/design.md designmd lint DESIGN.md`. It mirrors `src/index.css` — change both
+   together, the stylesheet stays the source of truth.
+5. UI / component spec: [docs/DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md) — read before touching UI
+6. Documentation index: [docs/README.md](./docs/README.md)
+7. Current plans: [docs/plans/](./docs/plans/) — in progress:
    [qoder-global-usage.md](./docs/plans/qoder-global-usage.md) (Qoder global: credits display and
    the trends-page credits series are shipped; the cost column stays 0 — credits are not converted
    to USD — semantics live in that plan doc)
