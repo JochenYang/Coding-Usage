@@ -19,9 +19,9 @@
 
 | 层 | 位置 | 职责 | 约束 |
 |---|---|---|---|
-| 渲染层 | `src/**` | 页面、视图模型、状态、i18n | 不直接持有明文密钥（仅按需经 IPC 取）；设置导出剥离凭据字段，备份 JSON 不含明文密钥 |
+| 渲染层 | `src/**` | 页面、视图模型、状态、i18n | 运行时会持有水合后的明文密钥（见 §4）；设置导出剥离凭据字段，备份 JSON 不含明文密钥；带凭据的迁移包由主进程加解密 |
 | 桥接层 | `electron/preload.ts` + `src/globals.d.ts` | 暴露 `window.desktopBridge` | 只暴露显式方法；类型在 `globals.d.ts` 维护 |
-| 主进程 | `electron/**` | 网络请求、本地登录探针、文件读写、窗口/托盘/更新、无窗口时的后台刷新与告警推送 | 明文凭据只在此层使用，不写日志 |
+| 主进程 | `electron/**` | 网络请求、本地登录探针、文件读写、窗口/托盘/更新、无窗口时的后台刷新与告警推送 | 持有并加解密凭据；明文不写日志、不落盘（渲染层运行时同样持有水合后的明文，见 §4） |
 | 静态资源 | `dist/`（渲染层）、`dist-electron/`（main + preload CJS） | 打包产物 | 两者构建命令不同，见 §6 |
 
 ### 2.1 渲染层结构
@@ -347,9 +347,24 @@ electron/
 
 ## 4. 安全边界
 
-- 明文凭据只存在于**主进程内存**；渲染层默认只见掩码，点「小眼睛」才经独立 IPC 取该条明文。
-  设置导出同样剥离 apiKey/token 等凭据字段，备份 JSON 不含明文密钥。
-- 桌面端 `localStorage` 中的密钥为 `enc:v3:` 密文（safeStorage），无桥接时退回 v2 明文。
+- 凭据的**落盘**形态：桌面端 `localStorage` 里是 `enc:v3:` 密文（safeStorage）。**无桥接（浏览器模式）或
+  safeStorage 不可用（如没有 keyring 的 Linux）时退回 v2 明文**——这是已知缺口，不是受支持的存储形态；
+  除这条回退外，明文不写日志、不写文件。
+- 运行时明文会进入渲染层：启动水合把 `enc:v3:` 密钥经 `bridge.decrypt` 解进 React state（`src/lib/data-context.tsx`），
+  provider 请求的 Authorization 头由各 provider 模块构造（`src/providers/*`）、经 `src/lib/query.ts` 过桥发送。
+  所以渲染层是可信边界的一部分——它只加载自有 bundle（sandbox、无 nodeIntegration、无远程页面），CSP 与导航守卫是
+  纵深防御，不是外带边界（`net:fetch` 与 `shell.openExternal` 本来就能被已失陷的渲染层用来外带）。卡片上的
+  「小眼睛」只是把已在内存里的值从 password 改成 text，并没有再经 IPC 取明文。根除这条暴露面要把请求签名搬进
+  主进程，属单独立项（见 plans 的 Deferred）。
+- 普通设置导出（`src/lib/settings-export.ts`）剥离 apiKey 与 `SECRET_INTEGRATION_FIELDS` 里的全部集成凭据
+  （webhook URL 本身就是 bearer 凭据），并去掉服务器地址里的 `user:pass@`；备份 JSON 不含明文密钥。
+- 唯一把凭据写进**可携带文件**的路径是**加密迁移包**（`electron/migration-package.ts`）：设置页显式 opt-in，口令派生密钥
+  （scrypt N=2^17/r=8/p=1）+ AES-256-GCM 封装整份备份文档。**加解密都在主进程**：渲染层把待封装的明文 payload 与
+  口令交给 `migration:pack`、把密文与口令交给 `migration:unpack`，自己不做密码学；口令、派生密钥与明文都不写日志、
+  不落盘。错口令与文件被篡改在 GCM 下不可区分，统一报 `wrong-passphrase`，不返回任何部分明文；格式 v1 钉死一组
+  KDF 参数，恶意文件无法要求更大或更便宜的派生；设置里仍是本机密文（未水合或解密失败）时拒绝导出，避免写出一个
+  看起来完整、换机后却恢复不出凭据的包。凭据另外只会去它本来该去的地方：它所认证的 provider 请求，以及用户自己
+  配置的推送 webhook。
 - 探针只读本地登录文件，不修改、不上传；写入类操作（Agent 配置）先备份再 CAS 写入。
 - Antigravity App / CLI 的登录在系统 keyring 里（go-keyring 的 `gemini` / `antigravity`），探针经平台
   自带工具只读取出、只在主进程内存里使用，不写回、不落盘、不记日志；刷新后的 access token 同样只在

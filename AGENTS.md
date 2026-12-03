@@ -34,9 +34,20 @@
 
 ## Hard rules
 
-- **Credentials**: never hardcode or print keys, tokens or cookies. Plaintext lives only in the main
-  process; never logged, never written to disk in plaintext. The renderer sees a mask by default and
-  fetches one plaintext value over a dedicated IPC only on request.
+- **Credentials**: never hardcode or print keys, tokens or cookies; never log them, and never write
+  them to disk in plaintext. On disk they are `enc:v3:` ciphertext (safeStorage); the desktop app
+  falls back to the v2 plaintext form only when there is no desktop bridge (browser mode) or
+  safeStorage is unavailable (e.g. Linux without a keyring) — a known gap in that fallback, not a
+  supported storage mode. The main process holds and decrypts them, and some credentials live only
+  there (console cookies, keyring reads, agent config files). **The renderer holds decrypted
+  credentials in memory for the session**: startup hydration decrypts every key into React state and
+  the renderer builds the provider `Authorization` headers, so the renderer is part of the trusted
+  boundary (own bundle only, sandbox, no remote pages) — CSP and the navigation guards are defence in
+  depth, not an exfiltration boundary. A card's "reveal" toggle only flips an input from `password`
+  to `text`; it fetches nothing. The only path that writes credentials into a **portable file** is
+  the passphrase-sealed migration package (see [ARCHITECTURE.md](./docs/ARCHITECTURE.md) §4);
+  ordinary exports strip them. Credentials otherwise leave the machine only where they are meant to:
+  the provider request they authenticate, and the push webhook the user configured.
 - **Network**: renderer traffic must not go through a third-party proxy; the only exception is the
   browser-mode corsproxy.io fallback. Under Electron every provider request goes through the
   `net:fetch` IPC bridge.
