@@ -20,7 +20,7 @@ import { cn } from '@/lib/cn'
 import { useT } from '@/i18n/useT'
 import { useData } from '@/lib/data-context'
 import { Tooltip } from '../common/Tooltip'
-import type { View } from '@/lib/router'
+import { parseHash, type View } from '@/lib/router'
 
 interface NavItem {
   view: View
@@ -151,8 +151,12 @@ export function Sidebar({
       highlight.height.set(height)
       return
     }
-    animate(highlight.y, top, NAV_GLIDE)
-    animate(highlight.height, height, NAV_GLIDE)
+    // Retarget without dropping the glide in flight: animate() stops the
+    // running spring, and without handing it the current velocity it restarts
+    // from rest — the velocity-driven stretch collapses and a fast run of
+    // clicks reads as several separate hops instead of one continuous glide.
+    animate(highlight.y, top, { ...NAV_GLIDE, velocity: highlight.y.getVelocity() })
+    animate(highlight.height, height, { ...NAV_GLIDE, velocity: highlight.height.getVelocity() })
   }
   const snapTo = (highlight: ReturnType<typeof useNavHighlight>, button: HTMLElement): void => {
     const { top, height } = boxOf(button)
@@ -165,14 +169,30 @@ export function Sidebar({
   // glide when the view changes
   const placedRef = useRef(false)
   const wasCollapsed = useRef(collapsed)
+  // The view a click has already sent the highlight to. A page commit can be
+  // tens of milliseconds away (18–60 ms measured, 36–60 ms on a forty-account
+  // page), and waiting for it left the rail looking like the click did nothing —
+  // so the glide starts in the click handler, and this keeps the effect below
+  // from restarting it once the view catches up.
+  const glidedTo = useRef<View | null>(null)
   useLayoutEffect(() => {
     const button = itemRefs.current.get(view)
     if (!button) return
+    const pending = glidedTo.current
+    if (pending && pending !== view && parseHash() === pending) {
+      // A click is still carrying the highlight to `pending` and its commit has
+      // not landed; repositioning now would cancel it. If the hash has moved on
+      // instead, that navigation was superseded and the highlight must follow.
+      return
+    }
+    const already = pending === view
+    glidedTo.current = null
     const resize = !placedRef.current || wasCollapsed.current !== collapsed
     placedRef.current = true
     wasCollapsed.current = collapsed
+    // A layout change outranks the click's glide: its target box is stale.
     if (resize) snapTo(active, button)
-    else glideTo(active, button)
+    else if (!already) glideTo(active, button)
     // The click that changed the view left the pointer on this item: its
     // hover highlight has nothing left to show
     if (hoveredRef.current === view) animate(hover.opacity, 0, { duration: 0.12 })
@@ -354,7 +374,16 @@ export function Sidebar({
                         if (el) itemRefs.current.set(item.view, el)
                         else itemRefs.current.delete(item.view)
                       }}
-                      onClick={() => onNavigate(item.view)}
+                      onClick={(event) => {
+                        if (!activeItem) {
+                          // Answer the click in this frame: the page it opens
+                          // may still be a commit away.
+                          glidedTo.current = item.view
+                          glideTo(active, event.currentTarget)
+                          animate(hover.opacity, 0, { duration: 0.12 })
+                        }
+                        onNavigate(item.view)
+                      }}
                       onPointerEnter={(event) => {
                         hoveredRef.current = item.view
                         // Hovering the active item shows its own highlight only

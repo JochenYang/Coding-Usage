@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
 import { DataProvider, useData } from './lib/data-context'
 import { parseHash, useView, type View } from './lib/router'
 import { EASE_OUT } from './lib/ease'
@@ -51,6 +52,98 @@ if (!skipSplashFor(window.location.search, window.location.hash)) {
   void (loaders as Record<View, () => Promise<unknown>>)[parseHash()]()
 }
 
+/**
+ * The enter animation of a page, at module scope so every mount sees the same
+ * objects. No delay: the outgoing fade overlaps it (see PageLayer), so a delay
+ * only bought a dead 60 ms before each page appeared — lag on every click,
+ * worst when clicking through the rail quickly.
+ */
+const PAGE_INITIAL = { opacity: 0, x: -12 }
+const PAGE_INITIAL_REDUCED = { opacity: 0 }
+const PAGE_ENTER = { opacity: 1, x: 0 }
+const PAGE_ENTER_REDUCED = { opacity: 1 }
+const PAGE_ENTER_TRANSITION = { duration: 0.22, ease: EASE_OUT }
+const PAGE_ENTER_TRANSITION_REDUCED = { duration: 0.15 }
+/** How long the page being replaced stays on screen while it fades */
+const PAGE_FADE_MS = 120
+const PAGE_FADE_MS_REDUCED = 150
+
+/**
+ * Page layer: the current page, plus at most one fading copy of the page it
+ * replaced.
+ *
+ * AnimatePresence could not bound this. Measured with five rail clicks 100 ms
+ * apart, `mode="popLayout"` kept five page wrappers alive at once and every
+ * exit stayed open until the clicking stopped (689 ms after the last click), so
+ * the screen was a stack of half-faded, offset pages. Two fixed slots give the
+ * same overlap without the pile-up: the new page mounts in the idle slot while
+ * the page it replaces keeps its own slot — same DOM node and key, so its state
+ * survives — and fades there. A newer navigation drops whatever was still
+ * fading and fades the page that was actually on screen instead.
+ *
+ * Motion, not the View Transitions API: a view transition snapshots the whole
+ * viewport, which would freeze the sidebar's live capsule glide behind the page
+ * animation.
+ */
+function PageLayer({ view, render }: { view: View; render: (v: View) => ReactNode }) {
+  const reduce = useReducedMotion()
+  const [state, setState] = useState<{ front: number; outgoing: View | null; view: View }>({
+    front: 0,
+    outgoing: null,
+    view,
+  })
+  // What the last commit actually showed. A navigation whose chunk never
+  // arrived must not become the outgoing copy, and the slot assignment has to
+  // be relative to the committed layout, not to a render that may be discarded.
+  const committed = useRef({ view, front: 0 })
+  useLayoutEffect(() => {
+    committed.current = { view, front: state.front }
+  })
+  if (state.view !== view) {
+    // Derived during render, so the outgoing page keeps its slot instead of
+    // remounting somewhere else.
+    setState({ front: committed.current.front === 0 ? 1 : 0, outgoing: committed.current.view, view })
+  }
+  const fadeMs = reduce ? PAGE_FADE_MS_REDUCED : PAGE_FADE_MS
+  useEffect(() => {
+    if (state.outgoing === null) return
+    const timer = setTimeout(() => setState((s) => ({ ...s, outgoing: null })), fadeMs)
+    return () => clearTimeout(timer)
+  }, [state, fadeMs])
+
+  return (
+    <div className="relative">
+      {[0, 1].map((slot) => {
+        const isFront = slot === state.front
+        const slotView = isFront ? view : state.outgoing
+        if (slotView === null) return null
+        return (
+          <div
+            key={slot}
+            // The outgoing copy must not take clicks, focus or a screen reader
+            // while it fades.
+            aria-hidden={isFront ? undefined : true}
+            inert={isFront ? undefined : true}
+            className={isFront ? undefined : 'pointer-events-none absolute inset-x-0 top-0'}
+            // No transition on the front slot: a page that takes over a slot
+            // is faded in by its own enter animation, not twice.
+            style={isFront ? undefined : { opacity: 0, transition: `opacity ${fadeMs}ms ease-out` }}
+          >
+            <motion.div
+              key={slotView}
+              initial={reduce ? PAGE_INITIAL_REDUCED : PAGE_INITIAL}
+              animate={reduce ? PAGE_ENTER_REDUCED : PAGE_ENTER}
+              transition={reduce ? PAGE_ENTER_TRANSITION_REDUCED : PAGE_ENTER_TRANSITION}
+            >
+              {render(slotView)}
+            </motion.div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function App() {
   // Both are plain hash checks, so both run before any early return keeps the
   // hook order stable.
@@ -93,7 +186,6 @@ function centreYOf(el: Element | null | undefined): number | undefined {
 
 function Shell() {
   const [view, navigate] = useView()
-  const reduce = useReducedMotion()
   const {
     settings,
     updateSettings,
@@ -101,7 +193,17 @@ function Shell() {
     endSettingsEdit,
     deleteEntry,
   } = useData()
+  // The editor target outlives the drawer by one exit animation: unmounting it
+  // on close took AnimatePresence with it, so the panel's exit never ran (the
+  // `open` prop was a literal `true` and never flipped). `open` drives the
+  // animation; the target is dropped when the exit reports completion.
   const [editor, setEditor] = useState<EditorTarget | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const editorOpenRef = useRef(false)
+  const setDrawerOpen = (open: boolean) => {
+    editorOpenRef.current = open
+    setEditorOpen(open)
+  }
 
   // The overlay body click relays here: focus main + open the alerts page
   useEffect(() => {
@@ -113,15 +215,17 @@ function Shell() {
   const openEditor = (pid: string, idx: number, origin?: Element | null) => {
     beginSettingsEdit()
     setEditor({ pid, idx, mode: 'edit', originY: centreYOf(origin) })
+    setDrawerOpen(true)
   }
   // Create mode targets the append slot at pick time; the drawer keeps an empty
   // form across "save & continue" so consecutive saves each append.
   const openCreateEditor = (pid: string, idx: number) => {
     beginSettingsEdit()
     setEditor({ pid, idx, mode: 'create' })
+    setDrawerOpen(true)
   }
   const closeEditor = () => {
-    setEditor(null)
+    setDrawerOpen(false)
     endSettingsEdit()
   }
 
@@ -173,32 +277,17 @@ function Shell() {
     <AppShell view={view} navigate={navigate}>
       {/* Page switch: the outgoing page only fades (the scroll offset is kept,
           so it may leave the viewport before it is gone) while the next one
-          slides in from the rail's side. popLayout lifts the outgoing page
-          out of flow so the two overlap without a layout jump; the commit
-          itself waits for the next chunk (startTransition above), so the old
-          page never fades to a blank. Motion, not the View Transitions API:
-          a view transition snapshots the whole viewport, which would freeze
-          the sidebar's live capsule glide behind the page animation. */}
+          slides in from the rail's side, overlapping it. The commit itself
+          waits for the next chunk (startTransition above), so the old page
+          never fades to a blank. See PageLayer for why the two slots are
+          hand-rolled instead of AnimatePresence. */}
       <Suspense fallback={null}>
-        <AnimatePresence initial={false} mode="popLayout">
-          <motion.div
-            key={view}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            // The outgoing page stays mounted (and clickable) for the 120ms
-            // fade; cut hit-testing on it immediately. pointer-events is not
-            // animatable, so motion applies it the moment the exit starts.
-            exit={{ opacity: 0, pointerEvents: 'none', transition: { duration: reduce ? 0.15 : 0.12, ease: EASE_OUT } }}
-            transition={reduce ? { duration: 0.15 } : { duration: 0.22, ease: EASE_OUT, delay: 0.06 }}
-          >
-            {pageFor(view)}
-          </motion.div>
-        </AnimatePresence>
+        <PageLayer view={view} render={pageFor} />
       </Suspense>
 
       {editor && editorDef && (
         <AccountDrawer
-          open
+          open={editorOpen}
           def={editorDef}
           index={editor.idx}
           cfg={editorCfg}
@@ -215,6 +304,11 @@ function Shell() {
           }
           onClose={closeEditor}
           originY={editor.originY}
+          onExitComplete={() => {
+            // A re-open during the exit cancels it; only drop the target when
+            // the drawer really closed.
+            if (!editorOpenRef.current) setEditor(null)
+          }}
         />
       )}
     </AppShell>

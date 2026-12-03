@@ -233,11 +233,16 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
   状态切换预留空间防布局跳动。根级 `MotionConfig reducedMotion="user"`（`main.tsx`）是兜底线：系统开启减弱动态
   效果时所有 motion 的位移、缩放与 layout 动画直接落位，透明度动画保留；组件自己的降级仍更细（抽屉改为 200ms 淡入、
   菜单去掉 scaleY 与交错、页面切换去掉位移）。
-- 页面切换（`App.tsx`）：旧页只淡出（120ms `EASE_OUT`，不位移——滚动偏移跨页保留，位移会把滚动容器
-  的中部露出来），新页 opacity 0→1 并自侧栏侧 `x: -12px→0` 滑入（220ms `EASE_OUT`，延迟 60ms）；
-  `AnimatePresence mode="popLayout"` 让旧页脱离文档流与新页重叠，commit 本身等下一页块就绪（`startTransition`），
-  所以旧页不会淡到空白。减弱动态效果时去掉位移、改为 150ms 淡入淡出。不用 View Transitions API：它截取整个
-  视口，会把侧栏胶囊的实时滑动冻在快照后面。
+- 页面切换（`App.tsx` 的 `PageLayer`）：旧页只淡出（120ms，不位移——滚动偏移跨页保留，位移会把滚动容器
+  的中部露出来），新页 opacity 0→1 并自侧栏侧 `x: -12px→0` 滑入（220ms `EASE_OUT`，无延迟）；两者**重叠**，
+  commit 本身等下一页块就绪（`startTransition`），所以旧页不会淡到空白。减弱动态效果时去掉位移、改为 150ms
+  淡入淡出。不用 View Transitions API：它截取整个视口，会把侧栏胶囊的实时滑动冻在快照后面。
+- 页面层是**两个固定槽位**，不是 `AnimatePresence`：新页进空闲槽，被替换的页留在自己的槽里淡出（同一 DOM
+  节点与 key，实例不重建；退场副本带 `pointer-events: none` + `inert` + `aria-hidden`），新导航到来时直接丢掉
+  还在淡出的旧副本。实测（5 次连点、间隔 100ms）：`popLayout` 会让 5 个页面包装器同时存活、退场全部拖到停止
+  点击后同一帧才结束（末次点击后 689ms 才稳定，被打断的页面最高只到 0.36–0.88 透明度）；两槽位下并存数封顶 2、
+  210ms 稳定、每个页面都在被替换前达到满透明度。`mode="wait"` 也能封顶（并存 1），但每次导航要多等 120ms
+  退场，单击变慢，故不取。
 - 添加账号菜单（`AddAccountMenu.tsx`，账户管理与套餐计划共用）：两列网格、面板 448px 宽、条目单行截断——注册表
   超过二十项后单列会超出窗口高度。面板自触发按钮底边 `scaleY 0.85→1` + opacity 生长（220ms `EASE_OUT`，origin 在按钮
   一侧），退出 150ms 缩回；条目在面板展开 60ms 后按行（每行两项）以 30ms 交错淡入下浮 4px；高亮是一个共享 `layoutId`

@@ -34,7 +34,7 @@ src/
   pages/                  # 11 个页面：Overview / Providers / Accounts / Plans / Agents / UsageStats
                           #   / CostAnalysis / Trends / Alerts / Integrations / Settings
                           #   按需 React.lazy 分块（一页一块），路由切换走 startTransition 保留当前页直到下一页
-                          #   的块就绪，再经 AnimatePresence 过渡（旧页淡出、新页自侧栏侧滑入，见 DESIGN_SYSTEM §7）；
+                          #   的块就绪，再经 PageLayer 的两槽位过渡（旧页淡出、新页自侧栏侧滑入，并存数封顶 2，见 DESIGN_SYSTEM §7）；
                           #   首路由在模块作用域预取。入口块约 790 KB（压缩后），页面共约 500 KB
   components/
     layout/               # AppShell / Sidebar / TopBar
