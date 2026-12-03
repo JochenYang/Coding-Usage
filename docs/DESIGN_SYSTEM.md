@@ -80,22 +80,22 @@
 
 | Token | Light | Dark | 用途 |
 |---|---|---|---|
-| `background` | `#eef0f5` | `#0b0b12` | 页面底色（全站唯一，不逐页换色） |
-| `foreground` | `#16161f` | `#f4f4f8` | 正文 |
-| `card` | `#ffffff` | `#15151f` | 卡片/浮层底 |
-| `muted` | `#e7e8ef` | `#1c1c29` | 次级底（进度条轨道、徽章底、选中行） |
-| `muted-foreground` | `#6b6b80` | `#9ca3af` | 辅助说明文字 |
-| `subtle` | `#a3a3b8` | `#5c5c72` | 占位/刻度/次弱信息 |
-| `border` / `border-strong` | `#dcdce8` / `#c9c9da` | `#232336` / `#32324a` | 分隔线 / 需明确边界的控件 |
+| `background` | `#eef0f5` | `#17181c` | 页面底色（全站唯一，不逐页换色） |
+| `foreground` | `#16161f` | `#f2f3f5` | 正文 |
+| `card` | `#ffffff` | `#1f2126` | 卡片/浮层底 |
+| `muted` | `#e7e8ef` | `#262930` | 次级底（进度条轨道、徽章底、选中行） |
+| `muted-foreground` | `#6b6b80` | `#a1a6b3` | 辅助说明文字 |
+| `subtle` | `#a3a3b8` | `#6c7080` | 占位/刻度/次弱信息 |
+| `border` / `border-strong` | `#dcdce8` / `#c9c9da` | `#30333b` / `#40444e` | 分隔线 / 需明确边界的控件 |
 | `ring` | `#6366f1` | （同左，不参与主题） | 焦点环 |
-| `primary` / `primary-foreground` | `#16161f` / `#f6f6f9` | `#f4f4f8` / `#0b0b12` | 主按钮（随主题反转） |
-| `popover` / `popover-foreground` | `#ffffff` / `#16161f` | `#171724` / `#f4f4f8` | 浮层 |
-| `accent` / `accent-strong` / `accent-soft` | `#6366f1` / `#4f52e0` / `#eef0fe` | 同左 / 同左 / `rgba(99,102,241,.16)` | 品牌强调/悬停/柔底（主题恒定 indigo，暗色只调柔底透明度）；三者都是**面色**（白字可以压在上面） |
+| `primary` / `primary-foreground` | `#16161f` / `#f6f6f9` | `#f2f3f5` / `#17181c` | 主按钮（随主题反转） |
+| `popover` / `popover-foreground` | `#ffffff` / `#16161f` | `#23262d` / `#f2f3f5` | 浮层 |
+| `accent` / `accent-strong` / `accent-soft` | `#6366f1` / `#4f52e0` / `#eef0fe` | 同左 / 同左 / `rgba(99,102,241,.18)` | 品牌强调/悬停/柔底（主题恒定 indigo，暗色只调柔底透明度）；三者都是**面色**（白字可以压在上面） |
 | `accent-text` / `online-text` / `warning-text` / `danger-text` | `#4f52e0` / `#15803d` / `#b45309` / `#b91c1c` | `#a5b4fc` / `#4ade80` / `#fbbf24` / `#f87171` | 同四个色相的**文字级**变体：在 `card` 上两套主题都 ≥ 4.5:1。原令牌作小字时为 4.5 / 2.3 / 2.2 / 3.8，不达 AA——凡是「读」的颜色（百分比、链接、状态标签）用 `-text`，「看」的颜色（圆点、轨道、按钮底）仍用原令牌 |
 | `success` / `online` | `#22c55e` | 同左 | 成功 / 在线（同值不同语义） |
 | `warning` | `#f59e0b` | 同左 | 预警 |
 | `danger` / `destructive` | `#ef4444` | 同左 | 危险/错误；`destructive-foreground`恒 `#ffffff` |
-| `offline` | `#a3a3b8` | `#4b4b63` | 离线/静默 |
+| `offline` | `#a3a3b8` | `#6c7080` | 离线/静默 |
 | `island` / `island-foreground` | `#0b0b12` / `#f4f4f8` | 同左 | 系统叠加层（告警灵动岛）的表面：两套主题恒定深色 |
 
 ### 2.2 新增 Token 判定（满足任一才新增）

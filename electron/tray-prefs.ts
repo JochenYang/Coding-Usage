@@ -31,7 +31,7 @@ export const TRAY_PREFS_FILE = 'tray-prefs.json'
  */
 export const WINDOW_BACKGROUND = {
   light: '#eef0f5',
-  dark: '#0b0b12',
+  dark: '#17181c',
 } as const
 
 /**

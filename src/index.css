@@ -98,24 +98,24 @@ body {
    token variables when <html class="dark"> is active. Components using
    bg-background / text-foreground follow automatically. */
 :root.dark {
-  --color-background: #0b0b12;
-  --color-foreground: #f4f4f8;
-  --color-card: #15151f;
-  --color-muted: #1c1c29;
-  --color-muted-foreground: #9ca3af;
-  --color-subtle: #5c5c72;
-  --color-border: #232336;
-  --color-border-strong: #32324a;
-  --color-primary: #f4f4f8;
-  --color-primary-foreground: #0b0b12;
-  --color-popover: #171724;
-  --color-popover-foreground: #f4f4f8;
-  --color-accent-soft: rgba(99, 102, 241, 0.16);
+  --color-background: #17181c;
+  --color-foreground: #f2f3f5;
+  --color-card: #1f2126;
+  --color-muted: #262930;
+  --color-muted-foreground: #a1a6b3;
+  --color-subtle: #6c7080;
+  --color-border: #30333b;
+  --color-border-strong: #40444e;
+  --color-primary: #f2f3f5;
+  --color-primary-foreground: #17181c;
+  --color-popover: #23262d;
+  --color-popover-foreground: #f2f3f5;
+  --color-accent-soft: rgba(99, 102, 241, 0.18);
   --color-accent-text: #a5b4fc;
   --color-online-text: #4ade80;
   --color-warning-text: #fbbf24;
   --color-danger-text: #f87171;
-  --color-offline: #4b4b63;
+  --color-offline: #6c7080;
   /* Categorical chart series, brightened for the dark card background so the
      same index stays legible without per-component theme branching. */
   --color-chart-1: #818cf8;
