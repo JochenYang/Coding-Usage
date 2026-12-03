@@ -86,9 +86,11 @@ function createIslandWindow(): BrowserWindow {
     focusable: false,
     alwaysOnTop: true,
     webPreferences: {
-      // Same trust boundary as the main renderer: our own bundle only
+      // Same trust boundary as the main renderer: our own bundle only.
+      // The preload uses just contextBridge/ipcRenderer, so the sandbox stays on.
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       preload: join(__dirname, 'preload.cjs'),
     },
   })

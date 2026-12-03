@@ -99,6 +99,8 @@ declare global {
 
   /** Shape exposed as `window.desktopBridge` by `electron/preload.ts` */
   interface DesktopBridge {
+    /** process.platform of the host ('win32' | 'darwin' | 'linux' | ...) */
+    readonly platform: string
     /**
      * Main-process fetch (not subject to CORS); status 0 means the request
      * failed entirely. `init` is an opt-in POST override for GraphQL-style

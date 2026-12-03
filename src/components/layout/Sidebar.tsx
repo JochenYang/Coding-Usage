@@ -123,6 +123,9 @@ export function Sidebar({
   const { lastUpdated, refreshAll, refreshingAll } = useData()
   useTick()
   const reduced = useReducedMotion()
+  // macOS draws the system traffic lights over the top-left; keep the logo
+  // clear of them (see TopBar/main.ts caption handling).
+  const isMac = typeof window !== 'undefined' && window.desktopBridge?.platform === 'darwin'
 
   // The two highlights behind the items (hover, active): one element each,
   // moved between the items' boxes. Nothing of this is React state, so a
@@ -242,7 +245,8 @@ export function Sidebar({
     >
       <div
         className={cn(
-          'flex items-center gap-2.5 px-[14px] pb-4 pt-5',
+          'flex items-center gap-2.5 px-[14px] pb-4',
+          isMac ? 'pt-9' : 'pt-5',
           collapsed ? 'md:justify-center' : 'md:px-5',
         )}
       >

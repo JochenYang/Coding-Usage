@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   nativeImage,
@@ -273,6 +274,38 @@ function applyCsp(): void {
 // ?splash=0 and the renderer drops the startup splash (src/lib/splash.ts).
 let windowBuilt = false
 
+// A crashed renderer leaves a frozen or blank window with no in-app way back;
+// reload it, but cap the attempts so a crash loop does not spin forever.
+// Only the main window gets this treatment: the tray-rebuilt window goes
+// through createWindow again, and the island/background windows are ephemeral
+// by design.
+const crashTimes: number[] = []
+function registerRendererRecovery(win: BrowserWindow): void {
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    console.error(`[main] renderer gone (reason=${details.reason}, exitCode=${details.exitCode})`)
+    const now = Date.now()
+    while (crashTimes.length > 0 && now - crashTimes[0]! > 60_000) crashTimes.shift()
+    crashTimes.push(now)
+    if (crashTimes.length > 3) {
+      console.error('[main] renderer crash loop; not reloading again')
+      // Crash path on purpose: single bilingual string, no locale lookup — the
+      // renderer (and its locale state) is gone by the time this fires.
+      dialog.showErrorBox(
+        'Coding Usage',
+        '界面进程多次崩溃，已停止自动恢复，请重启应用。\nThe interface crashed repeatedly; automatic recovery stopped. Please restart the app.',
+      )
+      return
+    }
+    win.reload()
+  })
+  win.webContents.on('unresponsive', () => {
+    // Recovery for a merely hung (not gone) renderer is left to the OS/user;
+    // reloading here would compound the problem if it is mid-write.
+    console.error('[main] renderer unresponsive')
+  })
+}
+
 function createWindow(): void {
   const restored = usableBounds()
   const coldLaunch = !windowBuilt
@@ -298,7 +331,9 @@ function createWindow(): void {
     // Frameless-style integrated title bar (VS Code style): the native chrome
     // is hidden and the DOM draws its own caption buttons (TopBar), which get
     // real hover states and can intercept close for the tray-or-quit dialog.
-    titleBarStyle: 'hidden',
+    // macOS keeps the system traffic lights (hidden inset) and hides the
+    // renderer-drawn caption buttons; elsewhere the renderer draws them.
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -310,6 +345,7 @@ function createWindow(): void {
     },
   })
   mainWindow = win
+  registerRendererRecovery(win)
   // The window can go away without the user quitting (close to tray destroys
   // it); the reference must not outlive it, or showMainWindow would act on a
   // destroyed object instead of rebuilding.

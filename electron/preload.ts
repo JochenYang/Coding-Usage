@@ -8,6 +8,9 @@ import type { AlertItem } from '../src/lib/alerts'
  * backed by handlers registered in electron/main.ts.
  */
 const desktopBridge: DesktopBridge = {
+  // Plain fact, read-only: lets the renderer hide its custom caption buttons
+  // on macOS, where the system traffic lights are the window controls.
+  platform: process.platform,
   fetch: (url, headers, init) => ipcRenderer.invoke('net:fetch', url, headers, init),
   webhookSend: (channel, cred, title, text) =>
     ipcRenderer.invoke('webhook:send', channel, cred, title, text),

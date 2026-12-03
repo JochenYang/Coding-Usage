@@ -76,6 +76,9 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   // release stays visible on every page (the toast alone is dismissible and
   // only fires after a full download)
   const [updateBadge, setUpdateBadge] = useState(false)
+  // macOS draws the system traffic lights instead; the custom caption
+  // cluster would duplicate them.
+  const isMac = window.desktopBridge?.platform === 'darwin'
 
   useEffect(() => {
     const bridge = window.desktopBridge
@@ -300,7 +303,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
 
       {/* Custom caption buttons (browser path: no desktop bridge, so they hide;
           in Electron they draw their own hover states and intercept close) */}
-      {window.desktopBridge && (
+      {window.desktopBridge && !isMac && (
         <div className="-mr-px flex h-full items-stretch [app-region:no-drag]">
           <Tooltip text={t.header.windowMinimize} side="bottom" className="flex h-full">
             <button
