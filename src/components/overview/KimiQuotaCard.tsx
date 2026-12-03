@@ -142,8 +142,8 @@ export function KimiQuotaCard({ className }: { className?: string }) {
     >
       <CardWatermark icon={<Kimi />} />
       <div className="flex items-center gap-2.5">
-        <span ref={brandRef} className={cn('flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted [&>svg]:h-5 [&>svg]:w-5', resolved === 'light' && '[&>svg]:invert')} aria-hidden>
-          <Kimi.Color />
+        <span ref={brandRef} className={cn('flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg [&>svg]:h-full [&>svg]:w-full', resolved === 'light' && '[&>svg]:invert')} aria-hidden>
+          <Kimi.Color size={32} />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">Kimi Code</h2>

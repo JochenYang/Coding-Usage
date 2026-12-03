@@ -114,8 +114,8 @@ export function DevinQuotaCard({ className }: { className?: string }) {
     >
       <CardWatermark icon={<Devin />} />
       <div className="flex items-center gap-2.5">
-        <span ref={brandRef} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted [&>svg]:h-5 [&>svg]:w-5" aria-hidden>
-          <Devin.Color />
+        <span ref={brandRef} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg [&>svg]:h-full [&>svg]:w-full" aria-hidden>
+          <Devin.Color size={32} />
         </span>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">

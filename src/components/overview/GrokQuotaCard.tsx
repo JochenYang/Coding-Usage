@@ -101,9 +101,9 @@ export function GrokQuotaCard({ className }: { className?: string }) {
     >
       <CardWatermark icon={<Grok />} />
       <div className="flex items-center gap-2.5">
-        <span ref={brandRef} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted [&>svg]:h-5 [&>svg]:w-5" aria-hidden>
+        <span ref={brandRef} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg [&>svg]:h-full [&>svg]:w-full" aria-hidden>
           {/* Grok ships no .Color variant; .Avatar is its colored brand tile */}
-          <Grok.Avatar size={20} />
+          <Grok.Avatar size={32} />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">Grok</h2>

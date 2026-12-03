@@ -298,10 +298,12 @@ export function OpenDesignQuotaCard({ className }: { className?: string }) {
       <CardWatermark icon={<img src={opendesignLogo} alt="" />} />
       <div className="flex items-center gap-2.5">
         <span
-          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted"
+          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg dark:[&>img]:invert"
           aria-hidden
         >
-          <img src={opendesignLogo} className="h-5 w-5 rounded" alt="" />
+          {/* The bundled icon is a solid black tile with a cut-out glyph: on the dark
+              card it vanished (it already did on the old muted tile), so flip it. */}
+          <img src={opendesignLogo} className="h-full w-full rounded" alt="" />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">OpenDesign</h2>

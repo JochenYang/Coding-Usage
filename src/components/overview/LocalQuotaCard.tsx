@@ -53,7 +53,7 @@ export type LocalQuotaKind =
 const SOURCES = {
   cursor: {
     name: 'Cursor',
-    logo: <Cursor.Avatar size={16} />,
+    logo: <Cursor.Avatar size={32} />,
     // Monochrome glyph for the decorative watermark (see CardWatermark)
     watermark: <Cursor />,
     providerKey: 'cursor',
@@ -62,7 +62,7 @@ const SOURCES = {
   },
   copilot: {
     name: 'GitHub Copilot',
-    logo: <GithubCopilot.Avatar size={16} />,
+    logo: <GithubCopilot.Avatar size={32} />,
     watermark: <GithubCopilot />,
     providerKey: 'copilot',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.copilotUsage(),
@@ -70,7 +70,7 @@ const SOURCES = {
   },
   cline: {
     name: 'Cline Pass',
-    logo: <Cline.Avatar size={16} />,
+    logo: <Cline.Avatar size={32} />,
     watermark: <Cline />,
     providerKey: 'cline',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.clineQuota(),
@@ -80,7 +80,7 @@ const SOURCES = {
     name: 'JetBrains AI',
     // Official apple-touch-icon (jetbrains.com), bundled locally like
     // commandcode.png — the icon set ships no JetBrains brand mark
-    logo: <img src={jetbrainsLogo} className="h-5 w-5 rounded" alt="" />,
+    logo: <img src={jetbrainsLogo} className="h-full w-full rounded" alt="" />,
     watermark: <img src={jetbrainsLogo} alt="" />,
     providerKey: 'jetbrains',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.jetbrainsQuota(),
@@ -88,7 +88,7 @@ const SOURCES = {
   },
   windsurf: {
     name: 'Windsurf',
-    logo: <Windsurf.Avatar size={16} />,
+    logo: <Windsurf.Avatar size={32} />,
     watermark: <Windsurf />,
     providerKey: 'windsurf',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.windsurfQuota(),
@@ -96,7 +96,7 @@ const SOURCES = {
   },
   kiro: {
     name: 'Kiro',
-    logo: <Kiro.Avatar size={16} />,
+    logo: <Kiro.Avatar size={32} />,
     watermark: <Kiro />,
     providerKey: 'kiro',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.kiroQuota(),
@@ -104,7 +104,7 @@ const SOURCES = {
   },
   kilo: {
     name: 'Kilo',
-    logo: <KiloCode.Avatar size={16} />,
+    logo: <KiloCode.Avatar size={32} />,
     watermark: <KiloCode />,
     providerKey: 'kilo',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.kiloQuota(),
@@ -112,7 +112,7 @@ const SOURCES = {
   },
   alibaba: {
     name: 'Alibaba Cloud Coding Plan',
-    logo: <AlibabaCloud.Color size={16} />,
+    logo: <AlibabaCloud.Color size={32} />,
     watermark: <AlibabaCloud />,
     providerKey: 'alibaba',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.alibabaCodingPlanQuota(),
@@ -120,7 +120,7 @@ const SOURCES = {
   },
   qwen: {
     name: 'Qwen Cloud',
-    logo: <Qwen.Color size={16} />,
+    logo: <Qwen.Color size={32} />,
     watermark: <Qwen />,
     providerKey: 'qwen',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.qwenCloudQuota(),
@@ -128,7 +128,7 @@ const SOURCES = {
   },
   alitoken: {
     name: 'Alibaba Token Plan',
-    logo: <AlibabaCloud.Color size={16} />,
+    logo: <AlibabaCloud.Color size={32} />,
     watermark: <AlibabaCloud />,
     providerKey: 'alitoken',
     load: (): Promise<LocalPlanRaw> => window.desktopBridge!.alibabaTokenPlanQuota(),
@@ -272,7 +272,7 @@ export function LocalQuotaCard({ kind, className }: { kind: LocalQuotaKind; clas
       <div className="flex items-center gap-2.5">
         <span
           ref={brandRef}
-          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted [&>svg]:h-5 [&>svg]:w-5"
+          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg [&>svg]:h-full [&>svg]:w-full"
           aria-hidden
         >
           {source.logo}

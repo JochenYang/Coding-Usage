@@ -187,10 +187,10 @@ export function AntigravityQuotaCard({
       <div className="flex items-center gap-2.5">
         <span
           ref={brandRef}
-          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted [&>svg]:h-5 [&>svg]:w-5"
+          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg [&>svg]:h-full [&>svg]:w-full"
           aria-hidden
         >
-          <Antigravity.Color />
+          <Antigravity.Color size={32} />
         </span>
         <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
           <div className="min-w-0">

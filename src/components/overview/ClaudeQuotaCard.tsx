@@ -96,8 +96,8 @@ export function ClaudeQuotaCard({ className }: { className?: string }) {
     >
       <CardWatermark icon={<Claude />} />
       <div className="flex items-center gap-2.5">
-        <span ref={brandRef} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted [&>svg]:h-5 [&>svg]:w-5" aria-hidden>
-          <Claude.Color />
+        <span ref={brandRef} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg [&>svg]:h-full [&>svg]:w-full" aria-hidden>
+          <Claude.Color size={32} />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">Claude</h2>
