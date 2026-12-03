@@ -27,7 +27,8 @@
 7. Current plans: [docs/plans/](./docs/plans/) — in progress:
    [qoder-global-usage.md](./docs/plans/qoder-global-usage.md) (Qoder global: credits display and
    the trends-page credits series are shipped; the cost column stays 0 — credits are not converted
-   to USD — semantics live in that plan doc)
+   to USD — semantics live in that plan doc); [motion-electron-hardening.md](./docs/plans/motion-electron-hardening.md)
+   (the motion/Electron hardening batch from the 2026-12-03 review)
 
 ## Hard rules
 
