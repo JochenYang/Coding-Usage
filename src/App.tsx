@@ -185,7 +185,10 @@ function Shell() {
             key={view}
             initial={reduce ? { opacity: 0 } : { opacity: 0, x: -12 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, transition: { duration: reduce ? 0.15 : 0.12, ease: EASE_OUT } }}
+            // The outgoing page stays mounted (and clickable) for the 120ms
+            // fade; cut hit-testing on it immediately. pointer-events is not
+            // animatable, so motion applies it the moment the exit starts.
+            exit={{ opacity: 0, pointerEvents: 'none', transition: { duration: reduce ? 0.15 : 0.12, ease: EASE_OUT } }}
             transition={reduce ? { duration: 0.15 } : { duration: 0.22, ease: EASE_OUT, delay: 0.06 }}
           >
             {pageFor(view)}
