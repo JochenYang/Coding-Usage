@@ -21,9 +21,12 @@ asarUnpack:
   - node_modules/@tokscale/**
   - node_modules/tokscale/**
 win:
-  # App icon generated from assets/images/logo.png by build/make-icons.ps1; the
-  # startup splash and the sidebar corner mark use the same file.
-  icon: build/app-icon.png
+  # App icon generated from assets/images/logo.png by build/make-icons.ps1. Windows
+  # draws the whole bitmap inside the Start menu / taskbar tile, so the installer
+  # gets the artwork cropped to its opaque bounds (the logo ships ~8% transparent
+  # padding); the startup splash and the sidebar corner mark use the padded
+  # build/app-icon.png instead.
+  icon: build/app-icon-tile.png
   # TODO(signing): wire Authenticode signing once a certificate is purchased.
   # With a physical/token cert (EV or OV) use one of:
   #   certificateSubjectName: "Your Company Ltd"     # OV, cert in the store

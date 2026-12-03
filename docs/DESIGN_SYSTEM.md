@@ -158,7 +158,7 @@ style 里（CSS 改不动，尺寸只能靠 `size` 参数给），两者都需�
   页面里弹出的 Drawer / ConfirmDialog（z-40 / 50 / 999）才能盖住它们。因此**页面不得把 Drawer /
   ConfirmDialog 渲染在自身是层叠上下文的卡片里**（`relative z-0`、`isolate`），否则其 fixed 遮罩会被
   困住、落到侧栏与顶栏之下。
-- Sidebar 可收缩：应用图标（`build/app-icon.png`，与安装包、启动画面同一张）即切换按钮（ZCode 式）——
+- Sidebar 可收缩：应用图标（`build/app-icon.png`，与启动画面同一张；安装包与任务栏用同源裁掉透明留白的 `build/app-icon-tile.png`）即切换按钮（ZCode 式）——
   32px 居中放在 36px 按钮里（作品自带 squircle 底与约 8% 留白，可见约 27px，不再垫柔底槽）；
   展开/收起两态都是常态显示它、悬停时它淡出而收缩/展开图标淡入（150ms）；收起后为 64px 图标态（即窄屏形态：
   只留图标，导航项由右侧浮动 tooltip 补标签）。选择存 localStorage，

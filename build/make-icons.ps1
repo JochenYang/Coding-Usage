@@ -7,17 +7,21 @@
 # shave corners it already has).
 #
 # Outputs:
-#   build/app-icon.png         256px  the app icon: Windows installer (electron-builder
-#                                     win.icon), the startup splash (index.html) and the
-#                                     sidebar corner mark (Sidebar.tsx)
+#   build/app-icon.png         256px  the padded artwork as authored: the startup splash
+#                                     (index.html) and the sidebar corner mark (Sidebar.tsx)
+#   build/app-icon-tile.png    256px  Windows installer / taskbar icon (electron-builder
+#                                     win.icon): the artwork cropped to its opaque bounds
+#                                     and drawn at 98% of the canvas
 #   assets/images/tray-16.png  16px   tray icon at 100% scaling; also the base64
 #                                     fallback inlined in electron/main.ts
 #   assets/images/tray-24.png  24px   tray icon at 125-150%
 #   assets/images/tray-32.png  32px   tray icon at 175% and up
 #
-# The tray icons are cropped to the artwork's opaque bounding box first: the logo
-# ships ~8% transparent padding, which at 16px costs two pixels and leaves the
-# icon letterboxed next to full-bleed tray icons. The app icon keeps the padding
+# The tray icons and the installer icon are cropped to the artwork's opaque
+# bounding box first: the logo ships ~8% transparent padding, which at 16px costs
+# two pixels and leaves the tray icon letterboxed next to full-bleed neighbours,
+# and in the Start menu tile it reads ~12% smaller because Windows draws the
+# whole bitmap inside the tile. The splash and the corner mark keep the padding
 # as authored.
 Add-Type -AssemblyName System.Drawing
 
@@ -82,7 +86,7 @@ try {
     throw "logo.png must be square (got $($image.Width)x$($image.Height))"
   }
 
-  # The app icon: the artwork as authored, padding included.
+  # The splash / corner-mark icon: the artwork as authored, padding included.
   $app = New-Scaled -Source $image -Size 256
   try {
     $app.Save((Join-Path $root 'build/app-icon.png'), [System.Drawing.Imaging.ImageFormat]::Png)
@@ -113,6 +117,36 @@ try {
   finally {
     $probe.Dispose()
   }
+
+  # The installer / taskbar icon: the same artwork cropped and drawn at 98% of a
+  # 256px canvas (a 2px margin keeps the antialiased squircle edge off the tile
+  # boundary). The splash and the corner mark keep the padded file above.
+  $tileSize = 256
+  $tileMargin = 2
+  $tileContent = $tileSize - 2 * $tileMargin
+  $artwork = New-Object System.Drawing.Bitmap($rect.Width, $rect.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($artwork)
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $artworkDest = New-Object System.Drawing.Rectangle(0, 0, $rect.Width, $rect.Height)
+  $g.DrawImage($image, $artworkDest, $rect, [System.Drawing.GraphicsUnit]::Pixel)
+  $g.Dispose()
+  $tileContentBitmap = New-Scaled -Source $artwork -Size $tileContent
+  $artwork.Dispose()
+  $tile = New-Object System.Drawing.Bitmap($tileSize, $tileSize, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($tile)
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $g.DrawImage($tileContentBitmap, $tileMargin, $tileMargin, $tileContent, $tileContent)
+  $g.Dispose()
+  $tileContentBitmap.Dispose()
+  try {
+    $tile.Save((Join-Path $root 'build/app-icon-tile.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+  }
+  finally {
+    $tile.Dispose()
+  }
+  Write-Output "build/app-icon-tile.png ${tileSize}px (cropped to $($rect.Width)x$($rect.Height) at $($rect.Left),$($rect.Top))"
 
   foreach ($size in 16, 24, 32) {
     $cropped = New-Object System.Drawing.Bitmap($rect.Width, $rect.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
