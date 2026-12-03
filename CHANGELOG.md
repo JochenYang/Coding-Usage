@@ -10,6 +10,22 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.11.8] - 2026-12-03
+
+### 中文
+- 修复：渲染进程崩溃（如 GPU 进程崩溃）后界面白屏无响应——主窗口现在会自动重载恢复；一分钟内连续崩溃超过 3 次则不再重载并弹出提示，避免陷入崩溃-重载循环
+- 灵动岛覆盖窗与后台刷新窗一样开启进程沙箱，与主窗口处于同一信任边界
+- macOS：窗口改用系统标题栏按钮（不再绘制自绘 caption 按钮），侧栏首行留白让开 traffic lights
+- 减少动态效果：系统开启时，所有 CSS 过渡（侧栏宽度、内容区内边距、进度条等）也一并静止——此前只有经过 motion 的动效会降级
+- 性能：趋势页「按模型拆分」图的悬停十字线改为每帧最多更新一次，移动指针时 CPU 占用更低；页面切换的退出期间，正在离开的页面不再响应点击
+
+### English
+- Fixed: after a renderer crash (e.g. a GPU process crash) the window used to sit blank with no way back — the main window now reloads itself; if it crashes more than three times within a minute it stops reloading and shows a notice instead of looping
+- The island overlay window now runs under the same sandbox as the background refresh window, matching the main window's trust boundary
+- macOS: the window now uses the system traffic-light buttons (the app no longer draws custom caption buttons), and the sidebar's first row clears them
+- Reduced motion: enabling it in the system now also stills every plain-CSS transition (sidebar width, content-area padding, progress bars) — previously only motion/react animations degraded
+- Performance: hovering the trends split-by-model chart coalesces pointer updates to one state update per frame, and the outgoing page ignores clicks during a route transition
+
 ## [v0.11.7] - 2026-12-02
 
 ### 中文
