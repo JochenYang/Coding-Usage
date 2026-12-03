@@ -47,8 +47,8 @@
 - `aria-hidden` + `pointer-events-none`，不承载语义；
 - 层级：卡片 `z-0` 建堆叠上下文，水印 `-z-10`，即“卡底之上、正文之下”。
 
-为何不用彩色品牌图：`.Color` 是多色插画（白色部件在浅色卡上消失），`.Avatar` 带内联宽高（CSS 改不动，
-只能缩成一个 16–20px 方块），两者都需要逐品牌例外；单色字形只需一组尺寸/颜色规则即可覆盖全部品牌。
+为何不用彩色品牌图：`.Color` 是多色插画（白色部件在浅色卡上消失），`.Avatar` 自带圆形瓦片且宽高写在内联
+style 里（CSS 改不动，尺寸只能靠 `size` 参数给），两者都需要逐品牌例外；单色字形只需一组尺寸/颜色规则即可覆盖全部品牌。
 
 新增卡片沿用 `src/components/common/CardWatermark.tsx`，传裸品牌组件（如 `<Codex />`）；供应商卡用
 `providerWatermarkIcon()`（见 `ProviderLogo.tsx`）取同一套字形。

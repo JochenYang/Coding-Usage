@@ -57,7 +57,7 @@ export function AccountStatusCard({ items, className }: AccountStatusCardProps) 
         <div className="mt-4 grid flex-1 grid-cols-3 content-start gap-2">
           {items.map((item) => (
             <div key={item.client} className="min-w-0 rounded-xl border border-border p-3">
-              {agentMark(item.client, invertOnLight, 'h-7 w-7 rounded-md [&>svg]:h-4 [&>svg]:w-4')}
+              {agentMark(item.client, invertOnLight, 28, 'rounded-md')}
               <div className="mt-2 truncate text-xs font-medium text-foreground" title={AGENT_LABELS[item.client]}>
                 {AGENT_LABELS[item.client]}
               </div>

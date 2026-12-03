@@ -216,7 +216,7 @@ export function LocalUsageCard({ usage, loading, onRefresh, className }: LocalUs
                         )}
                         aria-hidden
                       />
-                      {agentMark(client.client, invertOnLight, 'h-8 w-8')}
+                      {agentMark(client.client, invertOnLight, 32)}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">
                           {AGENT_LABELS[client.client]}
