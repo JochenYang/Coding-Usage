@@ -10,6 +10,14 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [Unreleased]
+
+### 中文
+- 修复：关闭「桌面灵动岛」后新告警仍会在应用窗口顶部弹出——现在关闭即完全不弹（浏览器模式没有这个开关，仍在窗口内提示）；提醒中心与铃铛角标照常更新
+
+### English
+- Fixed: with the desktop island switched off, new alerts still popped inside the app window — off now means no popup at all (the browser build has no such toggle and keeps the in-window island); the alert centre and bell badge still update
+
 ## [v0.11.9] - 2026-12-03
 
 ### 中文

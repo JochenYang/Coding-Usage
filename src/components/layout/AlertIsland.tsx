@@ -4,6 +4,7 @@ import type { AlertItem, AlertKind } from '@/lib/alerts'
 import { newAlertsFor } from '@/lib/alerts'
 import { alertDetail, alertTitle } from '@/lib/alert-text'
 import { useData } from '@/lib/data-context'
+import { islandSurface } from '@/lib/island'
 import { useT } from '@/i18n/useT'
 import { useView } from '@/lib/router'
 import { cn } from '@/lib/cn'
@@ -16,9 +17,10 @@ import { DynamicIsland, DynamicIslandView } from '@/components/beui/dynamic-isla
  * or a resolved-history row flipping back to live on re-fire), the island
  * blooms at the top of the window with the latest alert and a "+N" count. It
  * auto-dismisses after a few seconds; clicking the body jumps to the alerts
- * page, the X just dismisses. Purely in-app: unlike the webhook channels it
- * has no cooldown — every new alert deserves one popup while the user is at
- * the desk.
+ * page, the X just dismisses. This in-window surface is the browser build's
+ * (the desktop app pops the overlay instead, or nothing when it is switched
+ * off); unlike the webhook channels it has no cooldown — every new alert
+ * deserves one popup while the user is at the desk.
  */
 
 const AUTO_DISMISS_MS = 8_000
@@ -102,9 +104,10 @@ export function AlertIsland() {
   // collapse animation reports completion — otherwise the whole surface would
   // vanish in a single frame.
   const [shown, setShown] = useState<{ latest: AlertItem; rest: number } | null>(null)
-  // Desktop overlay mode: popups leave the window entirely (the in-app island
-  // stays as the browser/fallback surface). Preview is also overlay-driven.
-  const overlayOn = settings.desktopIsland && !!window.desktopBridge
+  // The desktop island is the only popup surface inside the app: switched off,
+  // nothing pops (alerts still reach the alert centre and the bell badge). The
+  // in-app island is the browser build's surface, where the toggle is absent.
+  const surface = islandSurface(!!window.desktopBridge, settings.desktopIsland)
   // Diff baseline: the alerts set from the previous render (id → resolved).
   // A re-firing condition pops again: its id is known, but it flipped from
   // resolved history back to live — that transition is a new event.
@@ -115,11 +118,13 @@ export function AlertIsland() {
     prevRef.current = new Map(alerts.map((a) => [a.id, a.resolved === true]))
     const fresh = newAlertsFor(prev, alerts)
     if (fresh.length === 0) return
+    // No surface, no chime: with the desktop island off nothing pops at all.
+    if (surface === 'none') return
     // One chime per batch, whatever surface shows it. Gated by the app-wide
     // sound switch inside `play()`; a first launch with a backlog of live
     // alerts counts as one batch too.
     notifySound.play()
-    if (overlayOn) {
+    if (surface === 'desktop') {
       void window.desktopBridge?.islandShow(fresh)
       return
     }
@@ -129,7 +134,7 @@ export function AlertIsland() {
       const seen = new Set(current.map((a) => a.id))
       return [...current, ...fresh.filter((a) => !seen.has(a.id))]
     })
-  }, [alerts, overlayOn])
+  }, [alerts, surface])
 
   // Closing is a two-step: emptying the batch closes the island (so the shell
   // collapses), and `onExitComplete` then clears the retained body.

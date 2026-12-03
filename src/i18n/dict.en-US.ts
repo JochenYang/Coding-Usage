@@ -229,7 +229,7 @@ export const enUS: Dict = {
     more: (n: number) => `${n} more`,
     desktopToggle: 'Desktop island',
     desktopHint:
-      'When on, new alerts pop centered at the top of the screen, above every app; off keeps them inside the window',
+      'When on, new alerts pop centered at the top of the screen, above every app; off stops the popup — alerts still land in the alert centre',
   },
   integrations: {
     pageDesc: 'Pipe alerts to external notification channels.',

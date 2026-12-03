@@ -223,7 +223,7 @@ export const zhCN: Dict = {
     dismiss: '关闭',
     more: (n: number) => `还有 ${n} 条`,
     desktopToggle: '桌面灵动岛',
-    desktopHint: '开启后新告警在屏幕顶部居中弹出（所有应用之上）；关闭则在窗口内提醒',
+    desktopHint: '开启后新告警在屏幕顶部居中弹出（所有应用之上）；关闭后不再弹出，提醒仍保留在提醒中心',
   },
   integrations: {
     pageDesc: '把告警对接到外部通知渠道。',
