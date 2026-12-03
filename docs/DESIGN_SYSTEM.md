@@ -229,7 +229,7 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
 - 缓动权威：`src/lib/ease.ts`（`EASE_OUT` / `EASE_IN_OUT`）。组件只从 `@/lib/ease` 引用曲线，不重复定义。
 - 曲线：`EASE_OUT [0.16,1,0.3,1]`（进入/面板类），`EASE_IN_OUT [0.45,0,0.55,1]`（Loader 节奏）。
 - 弹簧：就近声明在拥有该手势的组件里，不进 `ease.ts`。Drawer 进入 `220/26/0.9`（延迟 80ms，backdrop 先 250ms 淡入）、退出 `260/30`（`drawer.tsx:32,34`），面板以点击行的竖直中心为 `transform-origin`（`originY`，由页面把行元素传到 Shell 换算）并叠 `scaleY 0.92→1`，关闭时缩回该行；Switch 的滑块与 Tooltip 各自持有自己的弹簧；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生；趋势页两组分段控件（`TrendsPage.tsx` 的 `SegmentedPill`）的选中胶囊是共享 `layoutId` 的色块，以同一组 `360/27/0.9` 在选项间滑动（只做 FLIP，不做侧栏那种速度拉伸）。
-- 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；骨架屏与 spinner 不在同一区块混用；
+- 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；`src/index.css` 另有全站 `prefers-reduced-motion` 兜底（transition/animation 时长压到 0.01ms），覆盖不经过 motion 的 CSS 过渡（侧栏宽度、内容区内边距、进度条 width 等）；骨架屏与 spinner 不在同一区块混用；
   状态切换预留空间防布局跳动。根级 `MotionConfig reducedMotion="user"`（`main.tsx`）是兜底线：系统开启减弱动态
   效果时所有 motion 的位移、缩放与 layout 动画直接落位，透明度动画保留；组件自己的降级仍更细（抽屉改为 200ms 淡入、
   菜单去掉 scaleY 与交错、页面切换去掉位移）。

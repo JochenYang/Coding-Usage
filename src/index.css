@@ -220,3 +220,19 @@ html[data-theme-vt="blinds"]::view-transition-new(root) {
     --theme-vt-slat: 72px;
   }
 }
+
+/* Reduced motion: the JS side is covered by MotionConfig (main.tsx) and each
+   motion component reads useReducedMotion(); this covers the residual CSS
+   transitions (sidebar width, content-area padding, progress bars, hover
+   fades) that do not go through motion. Durations collapse to ~0 so the end
+   state still lands, which is what the preference asks for. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
