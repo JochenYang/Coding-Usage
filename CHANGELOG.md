@@ -10,6 +10,38 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.11.9] - 2026-12-03
+
+### 中文
+- 新增：加密迁移包——设置页可把含凭据的完整备份用口令封装后导出、在另一台机器导入（scrypt + AES-256-GCM，加解密都在主进程），换机不必重新添加账号；普通导出仍剥离全部集成凭据，并去掉服务器地址里的 `user:pass@`
+- 安全：打包版页面注入 CSP（含 `frame-src 'none'`、`form-action 'none'`）；窗口导航守卫只放行同源导航与重定向；灵动岛与后台窗补上 `setWindowOpenHandler` 拒绝
+- 修复：抽屉、下拉、确认框同时打开时 Esc 谁都不响应——改为最后打开的那一层响应；焦点陷阱不再互抢；退场中的副本不可点、不可聚焦
+- 新增：扫描失败但有历史数据时，卡片继续显示历史数字并在上方提示数据非新鲜，不再把「失败」显示成「没有数据」；回给界面的失败原因里路径与凭据形状一律脱敏
+- 新增：导入备份时若有分组被拒，界面会列出被跳过的分组（此前直接显示成功）；阈值输入框回车只提交一次，清空不再写入下限
+- 修复：渲染层已消失（崩溃或重载中）时关闭窗口不再被自绘对话框卡住——窗口直接销毁、应用留在托盘；崩溃提示框改为异步，不再阻塞主进程
+- 界面：页面切换改为两个固定槽位（连点时并存数封顶 2、约 210ms 稳定），侧栏高亮在点击时就启动滑动，不再等页面提交
+- 界面：深色主题改为中性深灰（底 `#17181c` / 卡 `#1f2126`），此前近黑且带蓝紫调；`offline` 等弱信息色同步提亮
+- 界面：本地 Agent 与各额度卡的品牌图标改为填满图标位、不再垫灰底瓦片（无图标的字母兜底仍保留）；OpenDesign 图标在深色主题下反色（此前看不见）
+- 界面：品牌标识全面换新——托盘（按屏幕缩放提供 16/24/32px 并裁掉留白）、安装包图标、启动画面、favicon 与侧栏角标统一用新 logo
+- 修复：深色主题冷启动会闪一帧浅色启动画面——主题类改由 preload 在首帧之前挂上
+- 修复：启动画面的最短停留改为从首帧算起（此前从导航开始算，冷启动会吃掉约 1 秒），并保证 slogan 写入后至少可读 0.8 秒
+- 工程：push 与 PR 自动跑类型检查、单元测试与构建；发布工作流加固（action 钉 SHA、凭据按步骤收敛、发布前校验三平台资产）
+
+### English
+- Added: an encrypted migration package — Settings can seal a full backup (credentials included) with a passphrase and open it on another machine (scrypt + AES-256-GCM, both in the main process), so moving machines no longer means re-adding accounts; ordinary exports still strip every integration credential and drop `user:pass@` from server URLs
+- Security: the packaged page now carries a CSP (including `frame-src 'none'` and `form-action 'none'`); the window navigation guard allows same-origin navigation and redirects only; the island and background windows deny `window.open`
+- Fixed: with a drawer, a dropdown and a confirm dialog open at once, Escape answered nothing — the last-opened layer answers now; focus traps no longer fight each other; an exiting copy can neither be clicked nor focused
+- Added: when a scan fails but history exists, the card keeps showing the stored figures with a stale-data notice instead of rendering the failure as "no data"; paths and credential-shaped values in failure messages are masked
+- Added: importing a backup now lists the groups it had to skip instead of reporting success; a threshold field commits once on Enter and no longer writes the lower bound when cleared
+- Fixed: closing the window while the renderer is gone (crashed or reloading) no longer hangs on the in-page dialog — the window is destroyed and the app stays in the tray; the crash notice is async and no longer blocks the main process
+- UI: page transitions use two fixed slots (at most two pages alive when clicking through, settling in about 210 ms), and the sidebar highlight starts gliding on click instead of waiting for the page commit
+- UI: the dark theme is a neutral dark grey (background `#17181c`, card `#1f2126`) instead of near-black with a blue-violet cast; weak information colours such as `offline` were brightened to match
+- UI: brand marks for local agents and quota cards fill their slot and no longer sit on a grey tile (the letter fallback keeps its tile); the OpenDesign icon is inverted on the dark theme, where it used to disappear
+- UI: every brand mark now uses the new logo — the tray (16/24/32 px by display scaling, cropped to the artwork), the installer icon, the startup splash, the favicon and the sidebar corner mark
+- Fixed: a dark-theme cold launch used to flash one light frame of the splash — the theme class is now applied by the preload, before the first paint
+- Fixed: the splash's minimum hold now counts from the first paint (it used to count from navigation start, which a cold start spends loading) and the slogan stays readable for at least 0.8 s
+- Engineering: pushes and pull requests run the type check, unit tests and build; the release workflow is hardened (actions pinned by SHA, credentials scoped per step, three-platform asset check before the notes)
+
 ## [v0.11.8] - 2026-12-03
 
 ### 中文
