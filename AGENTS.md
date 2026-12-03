@@ -28,7 +28,9 @@
    [qoder-global-usage.md](./docs/plans/qoder-global-usage.md) (Qoder global: credits display and
    the trends-page credits series are shipped; the cost column stays 0 — credits are not converted
    to USD — semantics live in that plan doc); [motion-electron-hardening.md](./docs/plans/motion-electron-hardening.md)
-   (the motion/Electron hardening batch from the 2026-12-03 review)
+   (the motion/Electron hardening batch from the 2026-12-03 review);
+   [full-audit-remediation-2026-12.md](./docs/plans/full-audit-remediation-2026-12.md)
+   (the four remediation batches from the 2026-12-03 full-project audit)
 
 ## Hard rules
 
