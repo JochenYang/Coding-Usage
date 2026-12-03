@@ -22,7 +22,7 @@ import {
 } from "react";
 import { EASE_OUT } from "@/lib/ease";
 import { cn } from "@/lib/cn";
-import { claimDismissScope } from "@/lib/hooks/use-dismiss";
+import { claimDismissScope, isTopDismissScope } from "@/lib/hooks/use-dismiss";
 
 const INSTANT_TRANSITION: Transition = { duration: 0 };
 
@@ -142,26 +142,50 @@ export function Select({
   }, []);
 
   // close on outside pointer / escape
+  const setOpenRef = useRef(setOpen);
+  useLayoutEffect(() => {
+    setOpenRef.current = setOpen;
+  });
+  // What `open` is in the commit this cleanup belongs to. A list that closed
+  // itself hands focus back to its trigger; one that is still open at cleanup
+  // is being unmounted because its drawer closed, and its trigger is on its way
+  // out too — focusing it would strand focus on <body> once the panel is gone.
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // Claim the Escape for this layer: a drawer listening underneath must not
+    // take the same press and close with the list — and an overlay opened over
+    // this list takes it before we do. The claim happens on the open transition
+    // only: re-claiming would move this list above what opened after it.
+    const inside = (target: Element) =>
+      Boolean(rootRef.current?.contains(target));
+    const onKey = (e: KeyboardEvent) =>
+      e.key === "Escape" &&
+      isTopDismissScope(inside) &&
+      setOpenRef.current(false);
     const onPointer = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node))
-        setOpen(false);
+        setOpenRef.current(false);
     };
-    // Claim the Escape for this layer: a drawer listening underneath must not
-    // take the same press and close with the list
-    const release = claimDismissScope((target) =>
-      Boolean(rootRef.current?.contains(target)),
-    );
+    const release = claimDismissScope(inside);
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPointer);
     return () => {
       release();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onPointer);
+      if (openRef.current) return;
+      // Give focus back to the trigger: closing used to leave it on <body>,
+      // so the next Tab started from the top of the document.
+      const trigger = rootRef.current?.querySelector<HTMLElement>(
+        '[aria-haspopup="listbox"]',
+      );
+      if (trigger && document.contains(trigger)) trigger.focus({ preventScroll: true });
     };
-  }, [open, setOpen]);
+  }, [open]);
 
   const ctx = useMemo<SelectContextValue>(
     () => ({

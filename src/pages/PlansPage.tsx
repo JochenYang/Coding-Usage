@@ -271,25 +271,44 @@ export function PlansPage({ onAddAccount }: PlansPageProps) {
   // place at the end (accounts are added and removed all the time)
   const ordered = useMemo(() => applyPlanOrder(cards, settings.planOrder), [cards, settings.planOrder])
 
-  // Distinct plan labels across the whole registry (not only fetched accounts),
-  // so the plan select lists everything a user could add, first-seen order.
-  const planOptions = useMemo(
-    () => [...new Set(PROVIDERS.map((def) => providerPlan(t, def.id)))],
-    [t],
-  )
+  // Plan options across the whole registry (not only fetched accounts), so the
+  // plan select lists everything a user could add; first-seen order.
+  //
+  // The option *value* is the set of provider ids that share the label, never
+  // the label itself: a translated string as state stops matching the moment
+  // the language changes (the select keeps the old wording and the grid goes
+  // silently empty). Ids are locale-independent, and an id the dictionary does
+  // not know is left out instead of becoming a real "—" option.
+  const planOptions = useMemo(() => {
+    const byLabel = new Map<string, string[]>()
+    for (const def of PROVIDERS) {
+      if (!(def.id in t.providers)) continue
+      const label = providerPlan(t, def.id)
+      const ids = byLabel.get(label)
+      if (ids) ids.push(def.id)
+      else byLabel.set(label, [def.id])
+    }
+    return [...byLabel].map(([label, ids]) => ({ label, key: ids.join('|') }))
+  }, [t])
+
+  // A stored key that the current language's options no longer contain (the
+  // grouping changed) falls back to "all" instead of an empty grid.
+  const activePlanFilter =
+    planFilter !== ALL_PLANS && planOptions.some((option) => option.key === planFilter)
+      ? planFilter
+      : ALL_PLANS
 
   // Distinct account names among existing cards, first-seen order
   const accountOptions = useMemo(() => [...new Set(cards.map((c) => c.accountName))], [cards])
 
-  const filtered = useMemo(
-    () =>
-      ordered.filter((card) => {
-        if (planFilter !== ALL_PLANS && providerPlan(t, card.providerId) !== planFilter) return false
-        if (accountFilter !== ALL_ACCOUNTS && card.accountName !== accountFilter) return false
-        return true
-      }),
-    [ordered, planFilter, accountFilter, t],
-  )
+  const filtered = useMemo(() => {
+    const ids = activePlanFilter === ALL_PLANS ? null : new Set(activePlanFilter.split('|'))
+    return ordered.filter((card) => {
+      if (ids && !ids.has(card.providerId)) return false
+      if (accountFilter !== ALL_ACCOUNTS && card.accountName !== accountFilter) return false
+      return true
+    })
+  }, [ordered, activePlanFilter, accountFilter])
 
   // A drop reorders only what the filters show; the hidden cards keep the slots
   // they already occupied, so clearing a filter does not reshuffle the grid.
@@ -400,15 +419,15 @@ export function PlansPage({ onAddAccount }: PlansPageProps) {
         description={t.manage.plansDesc}
         actions={
           <>
-            <Select value={planFilter} onValueChange={setPlanFilter}>
+            <Select value={activePlanFilter} onValueChange={setPlanFilter}>
               <SelectTrigger className="w-32 rounded-lg border-border bg-card px-3 py-1.5 text-xs">
                 <SelectValue placeholder={t.overview.allPlans} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_PLANS}>{t.overview.allPlans}</SelectItem>
-                {planOptions.map((plan) => (
-                  <SelectItem key={plan} value={plan}>
-                    {plan}
+                {planOptions.map((option) => (
+                  <SelectItem key={option.key} value={option.key}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>

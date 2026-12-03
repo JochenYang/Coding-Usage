@@ -143,14 +143,25 @@ export function LocalUsageCard({ usage, loading, onRefresh, className }: LocalUs
         </div>
       </div>
 
-      {usage.error && usage.error !== EMPTY_SCAN_REASON ? (
-        <Tooltip text={usage.error} className="mt-3 min-w-0" bubbleClassName="max-w-80 whitespace-normal">
-          <div className="truncate text-xs text-danger">{usage.error}</div>
-        </Tooltip>
-      ) : !hasAnyData ? (
-        <div className="py-4 text-center text-xs text-subtle">{t.overview.localUsageEmpty}</div>
+      {!hasAnyData ? (
+        // Real error state only when there is nothing else to show; with stored
+        // history the failure is a notice above the data instead.
+        usage.error && usage.error !== EMPTY_SCAN_REASON ? (
+          <Tooltip text={usage.error} className="mt-3 min-w-0" bubbleClassName="max-w-80 whitespace-normal">
+            <div className="truncate text-xs text-danger">{usage.error}</div>
+          </Tooltip>
+        ) : (
+          <div className="py-4 text-center text-xs text-subtle">{t.overview.localUsageEmpty}</div>
+        )
       ) : (
         <div>
+          {/* Failed scan served from stored history: keep showing the figures
+              (they are real, just not fresh) and say so without interrupting. */}
+          {usage.error && usage.error !== EMPTY_SCAN_REASON && (
+            <Tooltip text={usage.error} className="mt-1 min-w-0" bubbleClassName="max-w-80 whitespace-normal">
+              <div className="truncate text-[11px] text-warning">{t.overview.localUsageScanFailed}</div>
+            </Tooltip>
+          )}
           {/* Degraded fallback: the per-client retry skipped some clients; say
               so instead of silently showing a partial picture. The bubble
               carries the real per-client reason (the main process keeps it);

@@ -3,6 +3,8 @@ import { useData } from '@/lib/data-context'
 import { useT } from '@/i18n/useT'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FirstScanState } from '@/components/common/FirstScanState'
+import { useAgentScanPending } from '@/lib/hooks/use-first-scan'
 import { formatAsOf, formatCompactValue, currencySymbol } from '@/lib/format'
 import { convertAmount, type FxRates } from '@/lib/rates'
 
@@ -54,6 +56,8 @@ function CostList({
 export function CostAnalysisPage() {
   const t = useT()
   const { agentUsage, settings, fxRates } = useData()
+  // No data yet is only an empty state once the scan has actually answered
+  const agentScanPending = useAgentScanPending()
   const costText = makeCostText(settings.displayCurrency, fxRates)
   const pricing = agentUsage.pricing
   const coverage = agentUsage.priceCoverage
@@ -79,11 +83,15 @@ export function CostAnalysisPage() {
     return (
       <div className="space-y-4">
         <PageHeader title={t.nav.costAnalysis} />
-        <EmptyState
-          icon={<CircleDollarSign className="h-6 w-6" />}
-          title={t.overview.emptyTitle}
-          description={t.overview.emptyDesc}
-        />
+        {agentScanPending ? (
+          <FirstScanState />
+        ) : (
+          <EmptyState
+            icon={<CircleDollarSign className="h-6 w-6" />}
+            title={t.overview.emptyTitle}
+            description={t.overview.emptyDesc}
+          />
+        )}
       </div>
     )
   }

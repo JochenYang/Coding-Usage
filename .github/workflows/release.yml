@@ -4,6 +4,14 @@ name: release
 # publishes them to a GitHub Release (latest.yml auto-update feed included).
 # Triggers: pushing a tag like v0.1.0. The release stays a DRAFT — edit the
 # generated bilingual notes and publish manually, mirroring the DSH-APP flow.
+#
+# Two hardening rules this file follows: the workflow defaults to read-only
+# permissions and only the jobs that publish widen them, while `GH_TOKEN` and
+# the signing secrets are set per step, never workflow-wide (so `npm ci`'s
+# install scripts cannot read either); and the official actions are pinned to a
+# commit SHA (the exact version is in the comment) rather than a mutable tag.
+# Bump a pin with `git ls-remote --tags https://github.com/actions/<name> v4`
+# and update the version in its comment.
 
 on:
   push:
@@ -14,11 +22,10 @@ on:
   # the gate can be exercised on GitHub without cutting a release.
   workflow_dispatch:
 
+# Read-only unless a job says otherwise: a job added here has to opt in to
+# `contents: write` on its own.
 permissions:
-  contents: write
-
-env:
-  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  contents: read
 
 jobs:
   # Gate the release on the unit suite. Its own job rather than a step inside
@@ -27,10 +34,14 @@ jobs:
   test:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -47,30 +58,37 @@ jobs:
     needs: test
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # `gh` needs a repository to work in, but the token it authenticates
+          # with comes from the step below: keep it out of .git/config.
+          persist-credentials: false
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The tag name goes through the environment, never into the script
+          # text: a ref name may contain shell metacharacters.
+          TAG: ${{ github.ref_name }}
         run: |
-          tag="${{ github.ref_name }}"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --draft
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --draft
 
   build:
     if: startsWith(github.ref, 'refs/tags/v')
     name: build (windows/x64)
     needs: prepare-release
     runs-on: windows-latest
-    env:
-      # Optional Authenticode signing: set these repo secrets once a
-      # certificate exists; without them the build ships unsigned (SmartScreen
-      # will warn — documented in the README).
-      CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -85,11 +103,20 @@ jobs:
 
       # --publish always uploads the NSIS installer, the portable exe and
       # latest.yml (electron-updater feed) to the draft release created above.
+      # The release token and the optional Authenticode secrets live on this
+      # step only: `npm ci` above runs the dependencies' install scripts, and
+      # they have no business reading either. Set the two WIN_CSC_* repo
+      # secrets once a certificate exists; without them the build ships
+      # unsigned (SmartScreen will warn — documented in the README).
       - name: Package and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npx electron-builder --win --x64 --publish always
 
       - name: Upload build artifacts (traceability)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-win-x64
           path: |
@@ -108,10 +135,14 @@ jobs:
     # supported"). The latest pool can sit queued for a long stretch at US
     # morning peak — wait it out rather than pinning an older image.
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -136,10 +167,12 @@ jobs:
       # Unsigned (identity: null in electron-builder.yml) — Gatekeeper bypass
       # documented in the README.
       - name: Package and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --mac --x64 --arm64 --publish always
 
       - name: Upload build artifacts (traceability)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-macos
           path: |
@@ -154,10 +187,14 @@ jobs:
     name: build (linux/x64)
     needs: prepare-release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -171,10 +208,12 @@ jobs:
         run: npm run build
 
       - name: Package and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --linux --x64 --publish always
 
       - name: Upload build artifacts (traceability)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-linux-x64
           path: |
@@ -187,13 +226,62 @@ jobs:
   # the repository's bilingual changelog exactly (see scripts/gen-release-notes).
   release-notes:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # All three platform builds, not just Windows: the notes must not appear on
+    # the draft until every platform has finished uploading its assets.
+    needs: [build, build-mac, build-linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # Never interpolate the ref name into a `run:` body: a tag name may carry
+      # shell metacharacters.
+      TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # A build job can succeed while its upload step found no files
+      # (`if-no-files-found: warn`), so check the draft itself before writing
+      # notes onto a release that is missing a platform.
+      - name: Check the draft carries every platform's assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for pattern in '*.exe' 'latest.yml' '*.dmg' '*.zip' 'latest-mac.yml' '*.AppImage' 'latest-linux.yml'; do
+            found=0
+            while IFS= read -r name; do
+              case "$name" in
+                $pattern) found=1 ;;
+              esac
+            done <<< "$assets"
+            if [ "$found" = 0 ]; then
+              echo "draft $TAG has no asset matching $pattern" >&2
+              exit 1
+            fi
+          done
+          # Windows ships two executables: the NSIS installer and the portable build.
+          if [ "$(printf '%s\n' "$assets" | grep -c '\.exe$' || true)" -lt 2 ]; then
+            echo "draft $TAG has fewer than two .exe assets (installer + portable)" >&2
+            exit 1
+          fi
+          # A feed left over from an earlier run would point every client at the
+          # wrong build, so its version has to be this tag's.
+          feeds=$(mktemp -d)
+          gh release download "$TAG" -p 'latest*.yml' -D "$feeds"
+          for feed in latest.yml latest-mac.yml latest-linux.yml; do
+            got=$(grep -m1 '^version:' "$feeds/$feed" | tr -d " \r'\"" | cut -d: -f2)
+            if [ "$got" != "${TAG#v}" ]; then
+              echo "$feed says version '$got', expected '${TAG#v}'" >&2
+              exit 1
+            fi
+          done
+
       - name: Generate bilingual notes
-        run: node scripts/gen-release-notes.mjs "${{ github.ref_name }}" > release-notes.md
+        run: node scripts/gen-release-notes.mjs "$TAG" > release-notes.md
+
       - name: Update draft release body
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${{ github.ref_name }}" --notes-file release-notes.md
+        run: gh release edit "$TAG" --notes-file release-notes.md

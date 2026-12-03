@@ -8,6 +8,13 @@ files:
   - dist/**
   - dist-electron/**
   - assets/**
+  # `npm run build` empties dist-electron before writing main/preload, so a
+  # production build leaves no map behind. `electron-vite dev` is the other
+  # case: it writes main.cjs.map / preload.cjs.map into the same shared
+  # directory and does not empty it, so packaging straight after a dev
+  # session would ship them. Belt and braces for the `sourcemap: false` in
+  # electron.vite.config.ts.
+  - '!**/*.map'
 # tokscale's platform binary must live outside the asar: spawning a process
 # from inside the archive is not possible on any platform.
 asarUnpack:

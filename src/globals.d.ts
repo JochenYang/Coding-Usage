@@ -36,6 +36,25 @@ declare global {
     body: string
   }
 
+  /**
+   * Why a migration-package call failed. A wrong passphrase and a damaged file
+   * are indistinguishable under AES-GCM, so both read as `wrong-passphrase`.
+   */
+  type MigrationFailure =
+    | 'bad-request'
+    | 'weak-passphrase'
+    | 'bad-package'
+    | 'wrong-passphrase'
+    | 'failed'
+
+  /** Result of sealing a migration package (`migration:pack` IPC) */
+  type MigrationPackResult = { ok: true; text: string } | { ok: false; reason: MigrationFailure }
+
+  /** Result of opening a migration package (`migration:unpack` IPC) */
+  type MigrationUnpackResult =
+    | { ok: true; payload: unknown }
+    | { ok: false; reason: MigrationFailure }
+
   /** Result of one webhook push attempt (`webhook:send` IPC) */
   interface WebhookSendResult {
     ok: boolean
@@ -148,6 +167,14 @@ declare global {
     encrypt(plain: string): Promise<string | null>
     /** Decrypt an `enc:v3:` blob produced by {@link DesktopBridge.encrypt}; null on failure */
     decrypt(blob: string): Promise<string | null>
+    /**
+     * Seal a full backup document (credentials included) into an encrypted
+     * migration package. The passphrase is used in the main process only and
+     * is never stored or logged.
+     */
+    migrationPack(payload: unknown, passphrase: string): Promise<MigrationPackResult>
+    /** Open a package written by {@link DesktopBridge.migrationPack} */
+    migrationUnpack(text: string, passphrase: string): Promise<MigrationUnpackResult>
     /** Scan local AI coding-agent usage via tokscale (main process). Absent in browser dev */
     tokscaleScan(): Promise<TokScaleRaw>
     /** Range covered by the persisted local-agent usage history */
@@ -398,7 +425,11 @@ declare global {
   interface TokScaleRaw {
     /** Per-day contributions from `tokscale graph` (aggregated renderer-side) */
     daily?: unknown
-    /** Set when the scan failed (binary missing, exit code, timeout, ...) */
+    /**
+     * Set when the scan failed (binary missing, exit code, timeout, ...). It may
+     * accompany `daily`: a failed scan with stored history serves that history
+     * and says so, so the renderer can show stale figures with a notice.
+     */
     error?: string
     /** Epoch ms when the scan finished; stable across main-process cache hits */
     scannedAt?: number

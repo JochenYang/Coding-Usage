@@ -37,6 +37,8 @@ const desktopBridge: DesktopBridge = {
   },
   encrypt: (plain) => ipcRenderer.invoke('safe:encrypt', plain),
   decrypt: (blob) => ipcRenderer.invoke('safe:decrypt', blob),
+  migrationPack: (payload, passphrase) => ipcRenderer.invoke('migration:pack', payload, passphrase),
+  migrationUnpack: (text, passphrase) => ipcRenderer.invoke('migration:unpack', text, passphrase),
   tokscaleScan: () => ipcRenderer.invoke('tokscale:scan'),
   usageStats: () => ipcRenderer.invoke('usage:stats'),
   usagePurge: (beforeDays) => ipcRenderer.invoke('usage:purge', beforeDays),

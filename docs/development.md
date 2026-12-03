@@ -65,6 +65,13 @@ npm test           # vitest 单元测试
   `electron/settings-mirror.test.ts` 覆盖。机制说明见 `ARCHITECTURE.md`「设置镜像与启动恢复」。
 - **样式**：改 `@theme` token 时确认浅色 / 深色 / 跟随系统三态一致；用 DevTools 看计算值，
   不要只看类名。
+- **CI**：`.github/workflows/ci.yml` 在 push 到 `main` 与指向 `main` 的 PR 上跑 `npm ci` →
+  `npx tsc --noEmit` → `npm test` → `npm run build`（ubuntu-latest、Node 22，同一 ref 的新 push 会取消
+  在跑的旧 run）。本地跑完上面三项即等价；`release.yml` 仍是 tag 触发，`release-notes` 等三个平台构建
+  全部完成才写 draft，写之前还会核对 draft 上的资产：三平台安装包齐全（Windows 两个 `.exe`）、三个更新
+  feed 的 `version` 与 tag 一致，缺一或版本不符即失败。打包产物的 `main` / `preload` **不带 source map**
+  （`command === 'build'` 时关闭，由 `electron/vite-config.test.ts` 钉住）；`npm run dev` 仍然保留，
+  主进程堆栈与断点照常可用。
 
 ## 发布
 

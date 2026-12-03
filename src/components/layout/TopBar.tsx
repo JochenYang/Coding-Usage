@@ -5,6 +5,9 @@ import { growExit, useGrowFrom } from '@/components/beui/use-grow-from'
 import { Copy, Minus, Monitor, Moon, Settings, Square, Sun, X } from 'lucide-react'
 import { useTheme, type ThemeMode } from '../ThemeProvider'
 import { useThemeTransition } from '@/lib/hooks/use-theme-transition'
+import { claimDismissScope, isTopDismissScope } from '@/lib/hooks/use-dismiss'
+import { useFocusTrap } from '@/lib/hooks/use-focus-trap'
+import { ExitingInert, ExitingProvider } from '@/components/beui/exiting-inert'
 import { LocaleSwitcher } from '../LocaleSwitcher'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../beui/select'
 import { Switch } from '../beui/switch'
@@ -15,6 +18,7 @@ import { AlertsPanel } from '../overview/AlertsPanel'
 import { Tooltip } from '../common/Tooltip'
 import { cn } from '@/lib/cn'
 import { useT } from '@/i18n/useT'
+import { AUTO_REFRESH_LABELS, AUTO_REFRESH_MINUTES } from '@/lib/auto-refresh'
 import { useData } from '@/lib/data-context'
 import type { View } from '@/lib/router'
 
@@ -72,6 +76,24 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   // The dialog grows out of the caption X and shrinks back onto it
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const { panelRef: closePanelRef, from: closeFrom } = useGrowFrom(closeOpen, closeBtnRef, reduceMotion)
+  useFocusTrap(closePanelRef, closeOpen)
+  // Escape on window with the layer claimed: the panel's own keydown missed
+  // the press whenever focus sat outside it, and an overlay above this dialog
+  // (there is none today, but the select in the top bar is a scope too) must
+  // take its own Escape first.
+  useEffect(() => {
+    if (!closeOpen) return
+    const inside = (target: Element) => Boolean(closePanelRef.current?.contains(target))
+    const release = claimDismissScope(inside)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isTopDismissScope(inside)) setCloseOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      release()
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [closeOpen, closePanelRef])
   // Update badge on the settings gear: an available/downloading/downloaded
   // release stays visible on every page (the toast alone is dismissible and
   // only fires after a full download)
@@ -158,16 +180,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
 
   // Auto-refresh options: numeric `value` stays stable across locales so settings.autoRefreshMin
   // migration is unaffected; only the human-readable label is locale-driven.
-  const autoOptions: { value: number; label: string }[] = [
-    { value: 0, label: t.autoRefresh.manual },
-    { value: 0.25, label: t.autoRefresh.sec15 },
-    { value: 0.5, label: t.autoRefresh.sec30 },
-    { value: 1, label: t.autoRefresh.min1 },
-    { value: 3, label: t.autoRefresh.min3 },
-    { value: 5, label: t.autoRefresh.min5 },
-    { value: 15, label: t.autoRefresh.min15 },
-    { value: 30, label: t.autoRefresh.min30 },
-  ]
+  const autoOptions = AUTO_REFRESH_MINUTES.map((value) => ({ value, label: AUTO_REFRESH_LABELS[value](t) }))
   const ThemeIcon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon
 
   return (
@@ -342,6 +355,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
 
       {/* Tray-or-quit confirmation: matches the app theme instead of a native
           message box; Escape cancels, "don't ask again" holds for this run */}
+      <ExitingProvider exiting={!closeOpen}>
       <AnimatePresence onExitComplete={hideWindowAfterExit}>
         {closeOpen && (
           <motion.div
@@ -350,13 +364,9 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: reduceMotion ? 0 : 0.15 }}
-            // Backdrop click and Escape both cancel (focus sits on the primary
-            // button via autoFocus, so keydown reaches this handler)
+            // Backdrop click cancels; Escape is handled on window above
             onClick={(e) => {
               if (e.target === e.currentTarget) setCloseOpen(false)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setCloseOpen(false)
             }}
           >
             <motion.div
@@ -375,6 +385,10 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
                 initial={reduceMotion ? false : { opacity: 0 }}
                 animate={{ opacity: 1, transition: { delay: reduceMotion ? 0 : 0.09, duration: 0.12 } }}
               >
+              {/* The leaving copy keeps the props it was frozen with, so the
+                  content goes inert through the provider above: a second press
+                  must not quit the app while the dialog is on its way out. */}
+              <ExitingInert>
               <h3 className="text-sm font-semibold text-foreground">
                 {t.header.closeDialog.title}
               </h3>
@@ -420,11 +434,13 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
                   {t.header.closeDialog.toTray}
                 </button>
               </div>
+              </ExitingInert>
               </motion.div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+      </ExitingProvider>
     </>
   )
 }

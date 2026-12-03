@@ -249,6 +249,24 @@ describe('readQoderUsage', () => {
     }
   })
 
+  it('counts a streamed message in a copied session once', async () => {
+    // The copy is blocked by `seen`, so its own later line for the same id
+    // must not land anywhere: before the index was registered only for kept
+    // records, that line wrote past the end of `out` and counted a second time.
+    const text = jsonl(
+      assistantLine({ id: 'streamed-copy', input: 10, output: 1 }),
+      assistantLine({ id: 'streamed-copy', input: 100, output: 20 }),
+    )
+    await writeProject(join(home, '.qoder-cn'), 'p', 's.jsonl', text)
+    await writeProject(join(home, '.qoder'), 'p', 's.jsonl', text)
+
+    const vm = summarizeScan({ daily: await readQoderUsage(home) })
+    const domestic = vm.clients.find((c) => c.client === 'qoder')!
+    expect(domestic.today.tokens).toBe(120)
+    expect(domestic.today.messages).toBe(1)
+    expect(vm.todayTotal.tokens).toBe(120)
+  })
+
   it('counts a session copied into both build roots once', async () => {
     // A profile migration copies the store; identity is what keeps the
     // generation from being counted twice (paths differ between the roots).

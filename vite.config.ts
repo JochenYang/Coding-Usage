@@ -13,7 +13,9 @@ setDefaultResultOrder('ipv4first')
 // Mirrors the electron-vite renderer define: the browser path (dev:web /
 // build:web) must see the same build-time version constant or SettingsPage
 // crashes at module scope.
-const APP_VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version
+const APP_VERSION = (
+  JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }
+).version
 
 /**
  * Git-ignored scratch dirs: review probes, preview harnesses, build logs — and

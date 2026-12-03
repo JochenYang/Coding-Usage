@@ -1,4 +1,5 @@
 import type { AgentModelListResult } from '../src/lib/agent-config'
+import { sanitizeScanError } from './scan-error'
 
 /**
  * Ask a provider which models it serves.
@@ -91,7 +92,7 @@ function extractModelIds(payload: unknown): string[] {
 
 /** Strip anything that looks like a credential before a message reaches the UI */
 export function sanitize(text: string): string {
-  return text.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').replace(/[A-Za-z0-9_-]{40,}/g, '***').slice(0, 300)
+  return sanitizeScanError(text)
 }
 
 /** Read an error message out of a gateway's error envelope */

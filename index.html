@@ -110,7 +110,10 @@
       }
       @media (prefers-reduced-motion: reduce) {
         .splash-logo, .splash-word, .splash-slogan { animation: none; }
-        #root, #splash { transition: opacity 0.2s ease; transform: none; }
+        /* No offset and no scale. The reveal crossfade is left to the global
+           fallback in src/index.css, which pins every CSS transition to
+           0.01ms — a hard cut rather than a fade. */
+        #root, #splash, html.app-ready #splash { transform: none; }
       }
     </style>
   </head>

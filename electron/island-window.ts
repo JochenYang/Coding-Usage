@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
+import { guardLocalNavigation } from './navigation'
 
 /**
  * System-level dynamic island: a transparent, frameless, always-on-top,
@@ -97,6 +98,10 @@ function createIslandWindow(): BrowserWindow {
   // Beat every normal window (but not necessarily exclusive-fullscreen apps)
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setIgnoreMouseEvents(true, { forward: true })
+  // The surface never navigates; a stray top-level navigation must not
+  // inherit this window's preload either, and it opens no windows at all.
+  guardLocalNavigation(win.webContents)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   if (devRendererUrl) {
     void win.loadURL(`${devRendererUrl}/#/island`)
   } else {

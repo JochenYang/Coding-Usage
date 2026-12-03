@@ -5,6 +5,8 @@ import { useData } from '@/lib/data-context'
 import { useT } from '@/i18n/useT'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FirstScanState } from '@/components/common/FirstScanState'
+import { useAgentScanPending } from '@/lib/hooks/use-first-scan'
 import { StatCard } from '@/components/common/StatCard'
 import { Tooltip } from '@/components/common/Tooltip'
 import { StackedBarLineChart } from '@/components/charts/StackedBarLineChart'
@@ -122,6 +124,8 @@ function SegmentedPill<T extends string | number | null>({
 export function TrendsPage() {
   const t = useT()
   const { agentUsage, agentDailySeries, sections, settings } = useData()
+  // No data yet is only an empty state once the scan has actually answered
+  const agentScanPending = useAgentScanPending()
   const mode = settings.usageDisplayMode
   // The grid ends today and the column holding today is marked partial. A
   // low-frequency clock keeps both true across midnight when auto-refresh is
@@ -370,11 +374,15 @@ export function TrendsPage() {
     return (
       <div className="space-y-4">
         <PageHeader title={t.nav.trends} description={t.trends.pageDesc} />
-        <EmptyState
-          icon={<TrendingUp className="h-6 w-6" />}
-          title={t.trends.emptyTitle}
-          description={t.trends.emptyDesc}
-        />
+        {agentScanPending ? (
+          <FirstScanState />
+        ) : (
+          <EmptyState
+            icon={<TrendingUp className="h-6 w-6" />}
+            title={t.trends.emptyTitle}
+            description={t.trends.emptyDesc}
+          />
+        )}
       </div>
     )
   }

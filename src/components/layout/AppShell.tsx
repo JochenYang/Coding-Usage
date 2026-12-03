@@ -73,7 +73,8 @@ export function AppShell({
         <TopBar onNavigate={navigate} />
       </div>
 
-      <main className="absolute inset-x-0 bottom-0 top-(--topbar-h) overflow-y-auto">
+      {/* data-page-scroll: the one scroll container overlays lock (lib/scroll-lock.ts) */}
+      <main data-page-scroll className="absolute inset-x-0 bottom-0 top-(--topbar-h) overflow-y-auto">
         <div className="relative flex min-h-full flex-col">
           <div className="flex flex-1 flex-col pl-[64px] transition-[padding-left] duration-200 md:pl-(--rail-w)">
             {/* relative: form sr-only labels are position:absolute without

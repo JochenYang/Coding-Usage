@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron'
 import { readSettingsMirror } from './settings-mirror'
+import { guardLocalNavigation } from './navigation'
 
 /** How long one background cycle may take before its window is closed anyway. */
 const CYCLE_TIMEOUT_MS = 90_000
@@ -123,6 +124,10 @@ export class Background {
       },
     })
     this.win = win
+    // The cycle page never navigates; a stray top-level navigation must not
+    // inherit the preload either, and it opens no windows at all.
+    guardLocalNavigation(win.webContents)
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // A page that never says it is done (a hung request, a broken build) must
     // not leave the window behind: the cycle is closed either way.
     const guard = setTimeout(() => this.closeWindow(), CYCLE_TIMEOUT_MS)

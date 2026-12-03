@@ -19,7 +19,7 @@
 export const MIN_SPLASH_MS = 3000
 /** Hard bound: past this the page is uncovered whatever happened. */
 export const SPLASH_GUARD_MS = 10_000
-/** The crossfade in index.html (0.4s, 0.2s under reduced motion) plus slack. */
+/** The crossfade in index.html (0.4s; ~0 under reduced motion, where src/index.css pins every transition to 0.01ms) plus slack. */
 const REMOVE_AFTER_MS = 600
 
 /** How long to wait before the reveal, given the ms elapsed since page load. */

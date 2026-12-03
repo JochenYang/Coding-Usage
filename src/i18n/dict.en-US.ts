@@ -420,6 +420,7 @@ export const enUS: Dict = {
       'Desktop mode scans local AI coding-tool sessions for usage automatically (currently Codex, Kimi Code, OpenCode and DSH — more tools coming), no data yet.',
     localUsagePartial: (names: string) =>
       `Some clients failed to scan and were skipped: ${names} (usually a session file being written mid-scan; often recovers on the next refresh — hover for details)`,
+    localUsageScanFailed: 'The scan failed. Showing stored history (hover for the reason).',
     asOfPrefix: 'As of',
     todayCol: 'Today',
     weekCol: 'This week',
@@ -664,6 +665,7 @@ export const enUS: Dict = {
     keepEditing: 'Keep editing',
     chartKeyboardHint: 'Use the left and right arrow keys to step through the points',
     unitTokens: 'tokens',
+    firstScanLoading: 'Running the first scan…',
     unitMsgs: 'msgs',
   },
   prefs: {
@@ -712,6 +714,24 @@ export const enUS: Dict = {
       'The backup contains no credentials (API keys and webhook/bot tokens are not written into the export); re-enter them after importing on a new machine.',
     importHint: 'Restore settings and account quota snapshots from a backup JSON.',
     importBad: 'Invalid backup file',
+    importPartial: (groups: string[]) =>
+      `Imported, but these groups were skipped as malformed: ${groups.join(', ')}. Local values were kept.`,
+    migrationTitle: 'Encrypted migration package',
+    migrationHint:
+      'Exports settings, snapshots and every credential sealed under a passphrase, for restoring on another machine. The file holds no plaintext and the passphrase never leaves this machine; a forgotten passphrase cannot be recovered.',
+    migrationPass: 'Passphrase',
+    migrationPassConfirm: 'Repeat passphrase',
+    migrationExport: 'Export encrypted package',
+    migrationExportDone: 'Encrypted package exported. Keep the passphrase safe.',
+    migrationImport: 'Import encrypted package',
+    migrationImportDone: 'Settings and credentials restored from the encrypted package.',
+    migrationPassShort: 'The passphrase needs at least 8 characters',
+    migrationKeysLocked:
+      'The credentials are still locked or could not be decrypted, so no migration package can be exported yet. Try again in a moment, or re-enter the keys first.',
+    migrationPassMismatch: 'The two passphrases do not match',
+    migrationWrongPass: 'Wrong passphrase, or the file is damaged',
+    migrationBadPackage: 'Not a valid encrypted migration package',
+    migrationFailed: 'The migration package operation failed',
     about: 'About',
     version: 'Version',
     updates: {

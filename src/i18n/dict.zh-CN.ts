@@ -405,6 +405,7 @@ export const zhCN: Dict = {
       '桌面模式下会自动扫描本机 AI 编程工具的会话用量（当前支持 Codex、Kimi Code、OpenCode、DSH，后续支持更多工具），暂未检测到数据。',
     localUsagePartial: (names: string) =>
       `部分客户端扫描失败，已跳过：${names}（多为扫描时会话文件正被写入，下次刷新多可恢复；悬停查看详情）`,
+    localUsageScanFailed: '本次扫描失败，当前展示本地历史数据（悬停查看原因）。',
     asOfPrefix: '数据截至',
     todayCol: '今日',
     weekCol: '本周',
@@ -637,6 +638,7 @@ export const zhCN: Dict = {
     keepEditing: '继续编辑',
     chartKeyboardHint: '用左右方向键逐个查看数据点',
     unitTokens: 'token',
+    firstScanLoading: '正在首次扫描…',
     unitMsgs: '条',
   },
   prefs: {
@@ -682,6 +684,23 @@ export const zhCN: Dict = {
     exportNoKeys: '备份不含密钥（API Key 与 Webhook/机器人凭据不会写入导出文件），导入到新机器后需重新填写。',
     importHint: '从备份 JSON 恢复设置与账户配额快照。',
     importBad: '备份文件格式无效',
+    importPartial: (groups: string[]) =>
+      `已导入，但这些分组格式不符被跳过：${groups.join('、')}。本机原值保持不变。`,
+    migrationTitle: '加密迁移包',
+    migrationHint:
+      '把设置、快照与全部凭据用口令加密后导出，用于换机恢复。文件本身不含明文，口令只在本机使用；忘记口令将无法恢复。',
+    migrationPass: '口令',
+    migrationPassConfirm: '再次输入口令',
+    migrationExport: '导出加密包',
+    migrationExportDone: '加密迁移包已导出，请妥善保管口令。',
+    migrationImport: '导入加密包',
+    migrationImportDone: '已从加密迁移包恢复设置与凭据。',
+    migrationPassShort: '口令至少需要 8 位',
+    migrationKeysLocked: '密钥尚未解锁或解密失败，暂不能导出迁移包；请稍后重试，或重新填写密钥后再导出。',
+    migrationPassMismatch: '两次输入的口令不一致',
+    migrationWrongPass: '口令错误，或文件已损坏',
+    migrationBadPackage: '不是有效的加密迁移包',
+    migrationFailed: '加密迁移包操作失败',
     about: '关于',
     version: '版本',
     updates: {

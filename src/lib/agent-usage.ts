@@ -304,6 +304,11 @@ export interface AgentUsageVM {
   /** Per-client failure reason keyed by client id (mirrors skippedClients); absent on old payloads */
   skippedDetails?: Record<string, string>
   scannedAt: number | null
+  /**
+   * Scan failure reason; `EMPTY_SCAN_REASON` when the scan succeeded but found
+   * nothing. Non-null together with data means the main process served stored
+   * history after a failed scan — the figures are stale, not empty.
+   */
   error: string | null
   loading?: boolean
   /** Which price table priced this scan; null on old cached payloads */
@@ -531,6 +536,11 @@ export function readPricingMeta(value: unknown): PricingMetaVM | null {
  * `contributions[]`) into the view model. Never throws: malformed input falls
  * back to an empty-but-typed view so the UI can render honest empty/error
  * states instead of crashing.
+ *
+ * `error` and usable data may coexist: when a scan fails the main process
+ * serves stored history and reports the failure alongside it, so the card
+ * shows the last-known numbers with a stale notice instead of an empty state.
+ * An `error` with no contributions is still the real error state.
  */
 export function summarizeScan(raw: unknown): AgentUsageVM {
   if (!raw || typeof raw !== 'object') return emptyVM(null)
@@ -554,9 +564,9 @@ export function summarizeScan(raw: unknown): AgentUsageVM {
           ),
         )
       : undefined
-  if (typeof root.error === 'string' && root.error) {
-    return emptyVM(root.error, skippedClients, skippedDetails, pricing)
-  }
+  // Kept (not short-circuited) because the payload may also carry stored
+  // history: a failure with history renders data plus a stale notice.
+  const scanError = typeof root.error === 'string' && root.error ? root.error : null
 
   const daily = (root.daily ?? {}) as { contributions?: unknown }
   const contribs: GraphContribution[] = (Array.isArray(daily.contributions) ? daily.contributions : [])
@@ -565,9 +575,10 @@ export function summarizeScan(raw: unknown): AgentUsageVM {
     )
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
 
-  // No contributions is an empty state, not a failure.
+  // No contributions is an empty state, not a failure — unless the scan itself
+  // failed, which is the real error state (there is no history to show).
   if (contribs.length === 0) {
-    return emptyVM(EMPTY_SCAN_REASON, skippedClients, skippedDetails, pricing)
+    return emptyVM(scanError ?? EMPTY_SCAN_REASON, skippedClients, skippedDetails, pricing)
   }
 
   // Buckets anchor to the REAL local date, not "the last row": a dataset that
@@ -884,7 +895,7 @@ export function summarizeScan(raw: unknown): AgentUsageVM {
       typeof root.scannedAt === 'number' && Number.isFinite(root.scannedAt)
         ? root.scannedAt
         : null,
-    error: null,
+    error: scanError,
     pricing,
     priceCoverage: { monthUnknownTokens, monthFallbackTokens },
   }

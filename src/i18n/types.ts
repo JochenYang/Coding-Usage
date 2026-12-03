@@ -412,6 +412,7 @@ export interface Dict {
     localUsageTitle: string
     localUsageEmpty: string
     localUsagePartial: (names: string) => string
+    localUsageScanFailed: string
     asOfPrefix: string
     todayCol: string
     /** Calendar week so far (Monday through today) */
@@ -677,6 +678,8 @@ export interface Dict {
     chartKeyboardHint: string
     /** Unit suffix for token counts ("123 token" zh / "123 tokens" en) */
     unitTokens: string
+    /** Shown instead of an empty state until the first scan has answered */
+    firstScanLoading: string
     /** Unit suffix for message counts ("12 条" zh / "12 msgs" en) */
     unitMsgs: string
   }
@@ -727,6 +730,24 @@ export interface Dict {
     exportNoKeys: string
     importHint: string
     importBad: string
+    /** A backup imported, but these groups failed validation and were left out */
+    importPartial: (groups: string[]) => string
+    /** Encrypted migration package card (desktop only) */
+    migrationTitle: string
+    migrationHint: string
+    migrationPass: string
+    migrationPassConfirm: string
+    migrationExport: string
+    migrationExportDone: string
+    migrationImport: string
+    migrationImportDone: string
+    migrationPassShort: string
+    /** Shown when the settings still hold this machine's encrypted credentials */
+    migrationKeysLocked: string
+    migrationPassMismatch: string
+    migrationWrongPass: string
+    migrationBadPackage: string
+    migrationFailed: string
     about: string
     version: string
     updates: {

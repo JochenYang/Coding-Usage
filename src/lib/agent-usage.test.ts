@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { sortAgentClients, summarizeScan, type AgentClientVM, type AgentPeriodVM } from './agent-usage'
+import {
+  EMPTY_SCAN_REASON,
+  sortAgentClients,
+  summarizeScan,
+  type AgentClientVM,
+  type AgentPeriodVM,
+} from './agent-usage'
 
 /**
  * Regression cover for the agent × model cross-cut.
@@ -396,5 +402,42 @@ describe('overview table order', () => {
     ])
 
     expect(vm.clients.filter((c) => c.exists).map((c) => c.client)).toEqual(['qoder', 'codex'])
+  })
+})
+
+/**
+ * Audit #16: a failed scan that falls back to stored history must stay
+ * distinguishable from a clean scan. The main process now sends the failure
+ * reason alongside the history, so the summary has to keep both — dropping
+ * the data would blank the card, dropping the error would hide the failure.
+ */
+describe('scan failure vs empty', () => {
+  const failure = 'tokscale exited 101: panicked at <path>'
+
+  it('keeps stored history and attaches the failure reason', () => {
+    const vm = summarizeScan({
+      error: failure,
+      scannedAt: 1_700_000_000_000,
+      daily: { contributions: [day(localDay(0), [{ client: 'pi', modelId: 'm', tokens: { input: 42 } }])] },
+    })
+    expect(vm.error).toBe(failure)
+    expect(vm.todayTotal.tokens).toBe(42)
+    expect(vm.scannedAt).toBe(1_700_000_000_000)
+    expect(vm.clients.find((c) => c.client === 'pi')!.exists).toBe(true)
+  })
+
+  it('reports only the error when there is no history to serve', () => {
+    const vm = summarizeScan({ error: failure })
+    expect(vm.error).toBe(failure)
+    expect(vm.clients.some((c) => c.exists)).toBe(false)
+    expect(vm.todayTotal.tokens).toBe(0)
+    expect(vm.scannedAt).toBeNull()
+  })
+
+  it('still uses the empty sentinel for a successful scan with no rows', () => {
+    const vm = summarizeScan({ daily: { contributions: [] } })
+    expect(vm.error).toBe(EMPTY_SCAN_REASON)
+    expect(vm.error).not.toBe(failure)
+    expect(vm.clients.some((c) => c.exists)).toBe(false)
   })
 })

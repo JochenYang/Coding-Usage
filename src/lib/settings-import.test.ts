@@ -185,6 +185,234 @@ describe('mergeImportedSettings', () => {
   })
 })
 
+/**
+ * The file is one the user picked from disk, so every value in it is
+ * untrusted. Malformed input must degrade to "absent" (the merge keeps the
+ * local value) or drop the entry — never throw, and never wipe a working
+ * local value because one field in the backup was garbage.
+ */
+describe('a backup file is untrusted input', () => {
+  it('drops accounts whose core fields are not usable', () => {
+    const imported = readImportedSettings({
+      providers: {
+        deepseek: [
+          { apiKey: 42, enabled: true },
+          { apiKey: 'k', enabled: 'yes' },
+          { apiKey: ['nested'], enabled: true },
+          { apiKey: 'x'.repeat(4097), enabled: true },
+          null,
+          // Unknown properties are not copied into the settings either
+          { apiKey: 'kept', enabled: false, label: 'kept', extra: 'x'.repeat(10_000) },
+        ],
+      },
+    })!
+    expect(imported.providers.deepseek).toEqual([{ apiKey: 'kept', enabled: false, label: 'kept' }])
+  })
+
+  it('keeps an account whose optional fields are unusable, dropping just those fields', () => {
+    const imported = readImportedSettings({
+      providers: {
+        deepseek: [{ apiKey: 'kept', enabled: true, label: { text: 'nope' }, regionId: ['intl'], displayCurrencies: 'CNY' }],
+      },
+    })!
+    expect(imported.providers.deepseek).toEqual([{ apiKey: 'kept', enabled: true }])
+  })
+
+  it('sanitizes displayCurrencies and caps how many are kept', () => {
+    const currencies = Array.from({ length: 20 }, (_, i) => `C${i}`)
+    const imported = readImportedSettings({
+      providers: {
+        deepseek: [
+          { apiKey: 'k', enabled: true, displayCurrencies: ['CNY', 7, 'X'.repeat(17), 'CNY', ...currencies] },
+        ],
+      },
+    })!
+    const kept = imported.providers.deepseek[0].displayCurrencies!
+    expect(kept).toHaveLength(16)
+    expect(kept.slice(0, 3)).toEqual(['CNY', 'C0', 'C1'])
+  })
+
+  it('keeps at most 50 accounts per provider', () => {
+    const entries = Array.from({ length: 60 }, (_, i) => ({ apiKey: `k${i}`, enabled: true }))
+    const imported = readImportedSettings({ providers: { deepseek: entries } })!
+    expect(imported.providers.deepseek).toHaveLength(50)
+    expect(imported.providers.deepseek[49].apiKey).toBe('k49')
+  })
+
+  it('drops unknown provider ids, including prototype keys', () => {
+    // An own `__proto__` key is exactly what a hostile JSON file can carry
+    const imported = readImportedSettings(
+      JSON.parse(
+        '{"providers":{"__proto__":[{"apiKey":"polluted","enabled":true}],"constructor":[{"apiKey":"polluted","enabled":true}],"prototype":[{"apiKey":"polluted","enabled":true}],"not-a-provider":[{"apiKey":"polluted","enabled":true}],"deepseek":[{"apiKey":"real","enabled":true}]}}',
+      ),
+    )!
+    expect(Object.keys(imported.providers)).toEqual(['deepseek'])
+    // The keys were skipped before they could rewrite the map's prototype
+    expect(Object.getPrototypeOf(imported.providers)).toBe(Object.prototype)
+    expect(imported.providers.deepseek).toEqual([{ apiKey: 'real', enabled: true }])
+  })
+
+  it('leaves out a provider whose value is not an account list', () => {
+    const imported = readImportedSettings({
+      providers: { deepseek: 'junk', kimi: 7, zhipu: [{ apiKey: 1, enabled: true }] },
+    })!
+    // A malformed list is not "this provider has no accounts": the merge keeps the local list
+    expect(imported.providers).toEqual({})
+  })
+
+  it('still reads the pre-split single-object provider form', () => {
+    const imported = readImportedSettings({ providers: { deepseek: account('single') } })!
+    expect(labels(imported.providers.deepseek)).toEqual(['single'])
+  })
+
+  it('only accepts refresh intervals the pickers offer', () => {
+    const read = (autoRefreshMin: unknown) => readImportedSettings({ providers: {}, autoRefreshMin })!.autoRefreshMin
+    for (const junk of [-1, 0.001, 1e308, Number.NaN, Number.POSITIVE_INFINITY, '5', null, [5]]) {
+      expect(read(junk), String(junk)).toBeNull()
+    }
+    expect(read(0)).toBe(0)
+    expect(read(0.25)).toBe(0.25)
+    expect(read(30)).toBe(30)
+  })
+
+  it('only accepts the currencies the settings picker offers', () => {
+    const read = (displayCurrency: unknown) => readImportedSettings({ providers: {}, displayCurrency })!.displayCurrency
+    for (const junk of ['XYZ', '', 'cny', 'CNY'.repeat(1000), 7, ['USD']]) {
+      expect(read(junk), String(junk)).toBeNull()
+    }
+    expect(read('USD')).toBe('USD')
+  })
+
+  it('rejects an integrations record with an unusable field instead of blanking local ones', () => {
+    const read = (integrations: unknown) => readImportedSettings({ providers: {}, integrations })!.integrations
+    for (const junk of [
+      { wecomWebhook: 'x'.repeat(4097) },
+      { wecomWebhook: 42 },
+      { wecomWebhook: '', feishuWebhook: 42 },
+      { wecomWebhook: '', feishuSecret: 'x'.repeat(4097) },
+      { wecomWebhook: '', alertPush: 'yes' },
+    ]) {
+      expect(read(junk)).toBeNull()
+    }
+    // Absent fields — a backup that predates them — read as empty
+    expect(read({ wecomWebhook: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo' })).toMatchObject({
+      alertPush: false,
+      wecomWebhook: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo',
+      feishuWebhook: '',
+      telegramChatId: '',
+    })
+  })
+
+  it('reports a group the backup carried but that was rejected, and only that one', () => {
+    const skipped: string[] = []
+    const read = (raw: Record<string, unknown>) =>
+      readImportedSettings({ providers: {}, ...raw }, (group) => skipped.push(group))
+
+    // Nothing to report when the fields are absent or usable
+    read({})
+    read({ integrations: { wecomWebhook: '' }, alertThresholds: { resetSoonMin: 30, highUsagePct: 80, lowBalance: {} } })
+    read({ autoRefreshMin: 5, displayCurrency: 'USD' })
+    expect(skipped).toEqual([])
+
+    read({
+      integrations: { wecomWebhook: 42 },
+      alertThresholds: 'high',
+      autoRefreshMin: 10,
+      displayCurrency: 'XYZ',
+    })
+    expect(skipped).toEqual(['integrations', 'alertThresholds', 'autoRefreshMin', 'displayCurrency'])
+
+    // A provider whose every account is malformed is dropped whole; a backup
+    // this app wrote always has `enabled` + `apiKey`, so this only happens with
+    // a hand-edited or damaged file — and then the local list was kept.
+    read({ providers: { deepseek: [{ enabled: 'yes' }, { apiKey: 42 }] } })
+    expect(skipped).toEqual(['integrations', 'alertThresholds', 'autoRefreshMin', 'displayCurrency', 'providers'])
+  })
+
+  it('keeps the local thresholds unless the backup value is a usable record', () => {
+    const read = (alertThresholds: unknown) =>
+      readImportedSettings({ providers: {}, alertThresholds })!.alertThresholds
+    const tooManyCurrencies = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`C${i}`, 1]))
+    for (const junk of [
+      'high',
+      42,
+      true,
+      [],
+      { resetSoonMin: '60' },
+      { highUsagePct: null },
+      { lowBalance: ['CNY'] },
+      { lowBalance: { CNY: 'five' } },
+      { lowBalance: { CNY: -1 } },
+      { lowBalance: { ['1'.repeat(17)]: 1 } },
+      { lowBalance: tooManyCurrencies },
+    ]) {
+      expect(read(junk), JSON.stringify(junk)).toBeNull()
+    }
+    // A usable record still resolves over the factory defaults
+    expect(read({ resetSoonMin: 120, highUsagePct: 80, lowBalance: { usd: 2 } })).toEqual({
+      resetSoonMin: 120,
+      highUsagePct: 80,
+      lowBalance: { CNY: 5, USD: 2, HKD: 5, TWD: 30 },
+    })
+  })
+
+  it('deduplicates and caps the order and selection lists', () => {
+    const flood = Array.from({ length: 100_000 }, (_, i) => `plan-${i}`)
+    const imported = readImportedSettings({
+      providers: {},
+      planOrder: ['b', 'a', 'b', 7, '', 'c', ...flood],
+      subscriptionOrder: ['kimi', 'kimi', 'not-a-card', 'codex', 3],
+      enabledSubscriptions: ['codex', 'codex', 'not-a-card', 'kimi'],
+    })!
+    expect(imported.planOrder).toHaveLength(512)
+    expect(imported.planOrder!.slice(0, 3)).toEqual(['b', 'a', 'c'])
+    expect(imported.planOrder!.slice(3)).toEqual(flood.slice(0, 509))
+    expect(imported.subscriptionOrder).toEqual(['kimi', 'codex'])
+    expect(imported.enabledSubscriptions).toEqual(['codex', 'kimi'])
+  })
+
+  it('leaves the local settings alone when the backup fields are unusable', () => {
+    const current = { ...CURRENT, autoRefreshMin: 5 }
+    const imported = readImportedSettings({
+      providers: { deepseek: [{ apiKey: 42, enabled: true }], 'not-a-provider': [] },
+      autoRefreshMin: 0.001,
+      displayCurrency: 'XYZ',
+      integrations: { wecomWebhook: 'x'.repeat(4097) },
+      alertThresholds: 'high',
+      planOrder: [1, 2],
+      subscriptionOrder: ['not-a-card'],
+      enabledSubscriptions: ['not-a-card'],
+    })!
+    expect(mergeImportedSettings(current, imported)).toEqual(current)
+  })
+
+  it('still reads a pre-split backup that predates several fields', () => {
+    const imported = readImportedSettings({
+      providers: {
+        zhipu: [account('intl', 'intl'), account('cn', 'cn')],
+        deepseek: account('single'),
+      },
+      autoRefreshMin: 0.5,
+      displayCurrency: 'USD',
+      planOrder: ['deepseek-0'],
+      subscriptionOrder: ['antigravity', 'codex'],
+      enabledSubscriptions: ['antigravity'],
+      integrations: { wecomWebhook: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo' },
+    })!
+    expect(labels(imported.providers.zai)).toEqual(['intl'])
+    expect(labels(imported.providers.zhipu)).toEqual(['cn'])
+    expect(labels(imported.providers.deepseek)).toEqual(['single'])
+    expect(imported.autoRefreshMin).toBe(0.5)
+    expect(imported.displayCurrency).toBe('USD')
+    expect(imported.planOrder).toEqual(['deepseek-0'])
+    // The old IDE key is renamed, then only keys this build renders survive
+    expect(imported.subscriptionOrder).toEqual(['antigravity-ide', 'codex'])
+    expect(imported.enabledSubscriptions).toEqual(['antigravity-ide'])
+    expect(imported.integrations?.feishuWebhook).toBe('')
+    expect(imported.alertThresholds).toBeNull()
+  })
+})
+
 describe('an imported account’s key only ever reaches its own site', () => {
   const SHAPES: Record<string, ProviderConfig[]> = {
     'one international': [account('intl', 'intl')],

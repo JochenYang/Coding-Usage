@@ -1,6 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { EASE_OUT } from "@/lib/ease";
 import { cn } from "@/lib/cn";
+import { claimDismissScope, isTopDismissScope } from "@/lib/hooks/use-dismiss";
+import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
+import { ExitingInert, ExitingProvider } from "./exiting-inert";
 import { growExit, useGrowFrom } from "./use-grow-from";
 
 export interface ConfirmDialogProps {
@@ -48,10 +52,36 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const reduceMotion = useReducedMotion();
   const { panelRef, from } = useGrowFrom(open, originRef, reduceMotion);
+  useFocusTrap(panelRef, open);
+  // Escape is answered on window, not on the panel's own keydown: with focus
+  // on the backdrop (or anywhere outside the panel) the press never reached the
+  // React handler and fell through to whatever listened underneath. Claiming
+  // the layer keeps a drawer below from closing on the same press, and an
+  // overlay opened above this dialog takes it first. The claim is made on the
+  // open transition only: an inline `onCancel` would otherwise re-claim on
+  // every render and let a press close the drawer underneath instead.
+  const onCancelRef = useRef(onCancel);
+  useLayoutEffect(() => {
+    onCancelRef.current = onCancel;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const inside = (target: Element) => Boolean(panelRef.current?.contains(target));
+    const release = claimDismissScope(inside);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && isTopDismissScope(inside)) onCancelRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      release();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, panelRef]);
   // With an origin the transform belongs to useGrowFrom; the panel animates
   // opacity only. Otherwise it keeps the small centred scale/rise.
   const grown = originRef !== undefined;
   return (
+    <ExitingProvider exiting={!open}>
     <AnimatePresence>
       {open && (
         <motion.div
@@ -62,15 +92,6 @@ export function ConfirmDialog({
           transition={{ duration: reduceMotion ? 0 : 0.15 }}
           onClick={(e) => {
             if (e.target === e.currentTarget) onCancel();
-          }}
-          onKeyDown={(e) => {
-            // This press is answered here. Left to go on, it reaches a drawer
-            // underneath (its Escape listener is on window), which asks the
-            // unsaved-changes guard again and reopens this very dialog.
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              onCancel();
-            }
           }}
         >
           <motion.div
@@ -88,6 +109,10 @@ export function ConfirmDialog({
               initial={grown && !reduceMotion ? { opacity: 0 } : false}
               animate={{ opacity: 1, transition: { delay: grown && !reduceMotion ? 0.09 : 0, duration: 0.12 } }}
             >
+            {/* The leaving copy keeps the props it was frozen with, so the
+                content goes inert through the provider above: a second press
+                on a danger button must not land while the dialog is leaving. */}
+            <ExitingInert>
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
             {description && (
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
@@ -114,10 +139,12 @@ export function ConfirmDialog({
                 {confirmText}
               </button>
             </div>
+            </ExitingInert>
             </motion.div>
           </motion.div>
         </motion.div>
       )}
     </AnimatePresence>
+    </ExitingProvider>
   );
 }

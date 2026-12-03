@@ -192,7 +192,10 @@ export function Tooltip({
 
   // ...and closed again by the next tap that lands somewhere else. The label
   // covers nothing interactive, so that tap passes through to what it hit.
-  useDismiss(open, hide, anchorRef);
+  // `claim: false`: Escape still dismisses the label when nothing else is open
+  // (WCAG 1.4.13), but a tooltip must never cost an extra press before the
+  // drawer or dialog underneath can close.
+  useDismiss(open, hide, anchorRef, { claim: false });
 
   // Keep the tooltip pinned to the trigger while it's open and the page scrolls
   // or resizes (fixed coords are viewport-relative).

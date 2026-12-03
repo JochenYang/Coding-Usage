@@ -67,6 +67,10 @@ src/
 ```text
 electron/
   main.ts                 # 窗口、托盘、IPC 注册、自动更新
+  csp.ts                  # 渲染层 CSP 的唯一来源：dev 走响应头，打包版由 electron.vite.config.ts 写成 meta
+  navigation.ts           # 窗口导航守卫：只放行同源（file:// 再比路径）的导航与重定向，跨源一律拒绝
+  migration-package.ts    # 加密迁移包：scrypt 派生密钥 + AES-256-GCM 封装备份文档（口令与明文只在主进程）
+  scan-error.ts           # 回给渲染层的失败串脱敏：路径（含空格 / UNC / ~/）与凭据形状的值一律掩掉
   preload.ts              # contextBridge → window.desktopBridge
   kimi-usage.ts / grok-usage.ts / subscription-quotas.ts
                           # 订阅额度探针（本地登录 → 官方接口）
@@ -130,6 +134,8 @@ electron/
   model-id-sanitize.ts    # 扫描前把第三方 agent 转录里的非 ASCII model/provider id 原地 percent-encode
                           #（tokscale 4.14.0 的字节切片 bug 会让一个非 ASCII 别名令整个 client 消失）；
                           # 状态记在 userData/model-id-sanitize.json，活跃文件（90s 内有写入）跳过
+                          # 扫描失败时的契约：有已存历史 → 返回历史 + `error`（数据仍在、标记为非新鲜，卡片在
+                          #   数据上方提示）；无历史 → 只返回 `error`。渲染层不会把「失败」显示成「没有数据」。
   tokscale-merge.ts / provider-reconcile.ts
                           # 纯函数：整体扫描因单 client 崩溃（exit 101）失败时逐 client 重试并合并健康结果；
                           # provider-reconcile 按模型别名的路由前缀修正 tokscale 硬编码的 provider 归属
@@ -332,8 +338,11 @@ electron/
    一轮就是一次窗口的创建与销毁（峰值约 115 MB），所以托盘周期不低于 1 分钟——这是对
    周期自身成本的产品下限，不是另一个设置项。窗口常驻托盘后这条周期实际上只在「窗口尚未建出」
    与「窗口被意外销毁」两种状态下才会触发。主窗口的渲染进程崩溃（`render-process-gone`，非 `clean-exit`）
-   会被记录并自动重载；60 秒内超过 3 次则不再重载，改弹一次原生提示框（防崩溃循环）；`unresponsive`
-   只记日志、不重载。macOS 上窗口用 `titleBarStyle: 'hiddenInset'`（保留系统 traffic lights，渲染层
+   会被记录并自动重载；60 秒内超过 3 次则不再重载，改弹一次**异步**原生提示框（防崩溃循环，且不阻塞
+   主进程）；`unresponsive` 只记日志、不重载。渲染层已消失期间，窗口的 `close` 不再转给渲染层的自绘
+   「托盘 / 退出」对话框（没人能回答），直接放行：窗口销毁、应用留在托盘，托盘「显示」重建一个全新
+   渲染层。提示框挂在主窗口上：窗口在它打开期间被销毁时它不会跟着关，会留在屏幕上直到用户点掉
+   （不阻塞主循环，也不阻碍退出）。macOS 上窗口用 `titleBarStyle: 'hiddenInset'`（保留系统 traffic lights，渲染层
    不绘制自绘 caption 按钮）；其他平台 `hidden` + 自绘按钮。
 
 ## 4. 安全边界

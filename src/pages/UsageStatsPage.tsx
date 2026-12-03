@@ -5,6 +5,8 @@ import { useT } from '@/i18n/useT'
 import { useLocale } from '@/i18n/LocaleProvider'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FirstScanState } from '@/components/common/FirstScanState'
+import { useAgentScanPending } from '@/lib/hooks/use-first-scan'
 import { LocalUsageCard } from '@/components/overview/LocalUsageCard'
 import { displayDayTokens } from '@/lib/agent-usage'
 import { Heatmap, HEAT_FILLS } from '@/components/charts/Heatmap'
@@ -18,6 +20,8 @@ export function UsageStatsPage() {
   const t = useT()
   const { locale } = useLocale()
   const { agentUsage, agentUsageLoading, refreshAgentUsage, settings, fxRates } = useData()
+  // No data yet is only an empty state once the scan has actually answered
+  const agentScanPending = useAgentScanPending()
   const mode = settings.usageDisplayMode
   const hasData = agentUsage.allTimeTotal.tokens > 0
   // 12-week activity heatmap from the graph daily series (mode-aware values)
@@ -62,11 +66,15 @@ export function UsageStatsPage() {
     return (
       <div className="space-y-4">
         <PageHeader title={t.nav.usageStats} />
-        <EmptyState
-          icon={<BarChart3 className="h-6 w-6" />}
-          title={t.overview.emptyTitle}
-          description={t.overview.emptyDesc}
-        />
+        {agentScanPending ? (
+          <FirstScanState />
+        ) : (
+          <EmptyState
+            icon={<BarChart3 className="h-6 w-6" />}
+            title={t.overview.emptyTitle}
+            description={t.overview.emptyDesc}
+          />
+        )}
       </div>
     )
   }

@@ -33,6 +33,8 @@ export interface AccountDrawerProps {
   className?: string
   /** Viewport y of the row the drawer opens from; see Drawer's originY */
   originY?: number
+  /** The panel is gone: the caller may drop the editor target it kept for the exit */
+  onExitComplete?: () => void
 }
 
 type TestState =
@@ -57,6 +59,7 @@ export function AccountDrawer({
   onClose,
   className,
   originY,
+  onExitComplete,
 }: AccountDrawerProps) {
   const t = useT()
   const { locale } = useLocale()
@@ -158,6 +161,7 @@ export function AccountDrawer({
       ariaLabel={def.name}
       className={className}
       originY={originY}
+      onExitComplete={onExitComplete}
     >
       {/* Title bar: top padding clears the Windows caption-button overlay */}
       <div className="flex items-center justify-between border-b border-border bg-card px-5 pb-4 pt-12">

@@ -188,7 +188,7 @@
 | ProgressBar | `sm(h-1.5)/md(h-2)` | Default · Empty（零值只留轨道） | 水位梯见 §3；`role=progressbar` + `aria-valuenow`；值钳制 0–100 |
 | EmptyState | — | Empty-首次/无结果/权限不足（三类文案区分） | 不用 Error 视觉渲染正常空态；action 槽调用方决定按钮/链接 |
 | PageHeader | — | Default | 左标题右 actions；`actions` 内 `gap-2` |
-| Drawer | `left/right` | Open · Closed · Esc 关闭 · body 滚动锁定 | 面板 `max-w-[min(560px,50vw)] sm:min-w-[440px]`，`bg-card`；backdrop `bg-black/40 + backdrop-blur-sm`；抽屉里叠着的弹层（Select / Popover / Popconfirm）打开时，Esc 只关最上层（弹层经 `claimDismissScope` 登记） |
+| Drawer | `left/right` | Open · Closed · Esc 关闭 · 页面滚动容器锁定 | 面板 `max-w-[min(560px,50vw)] sm:min-w-[440px]`，`bg-card`；backdrop `bg-black/40 + backdrop-blur-sm`；滚动锁加在页面滚动容器 `<main data-page-scroll>` 上（引用计数 + 滚动条宽度补偿），不是 `body`；抽屉里叠着的弹层（Select / Popover / Popconfirm / ConfirmDialog）打开时，Esc 只关**最后打开**的那一层（各层经 `claimDismissScope` 登记，只在 `open` 翻转时登记一次）；Tooltip 与告警岛不登记层，有层打开时让位；退场副本 `pointer-events: none` |
 | Switch | — | Default · Disabled（果冻抖动提示） · Pressed（挤压） | 轨道 `bg-accent` 开 / `bg-muted` 关，拇指纯白（跨主题恒定，显式例外）；焦点环 `ring-ring` |
 | Loader | 1 种 `variant`（`dots`） | Loading · reduced-motion（透明度脉冲） | `role=status` + `sr-only` 标签；`size/speed` 受控；全仓仅 `dots` 在用，其余 16 种动画变体已删除 |
 | Select | Trigger/Content/Item 组合 | Default · Hover · Focus-visible · Open（果冻圆角 morph）· Disabled · Selected（√标记） | 面板绝对定位于 field 内；多 Select 叠放时由布局层控单开；`inert` 关闭态 |
@@ -229,7 +229,7 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
 - 缓动权威：`src/lib/ease.ts`（`EASE_OUT` / `EASE_IN_OUT`）。组件只从 `@/lib/ease` 引用曲线，不重复定义。
 - 曲线：`EASE_OUT [0.16,1,0.3,1]`（进入/面板类），`EASE_IN_OUT [0.45,0,0.55,1]`（Loader 节奏）。
 - 弹簧：就近声明在拥有该手势的组件里，不进 `ease.ts`。Drawer 进入 `220/26/0.9`（延迟 80ms，backdrop 先 250ms 淡入）、退出 `260/30`（`drawer.tsx:32,34`），面板以点击行的竖直中心为 `transform-origin`（`originY`，由页面把行元素传到 Shell 换算）并叠 `scaleY 0.92→1`，关闭时缩回该行；Switch 的滑块与 Tooltip 各自持有自己的弹簧；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生；趋势页两组分段控件（`TrendsPage.tsx` 的 `SegmentedPill`）的选中胶囊是共享 `layoutId` 的色块，以同一组 `360/27/0.9` 在选项间滑动（只做 FLIP，不做侧栏那种速度拉伸）。
-- 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；`src/index.css` 另有全站 `prefers-reduced-motion` 兜底（transition/animation 时长压到 0.01ms），覆盖不经过 motion 的 CSS 过渡（侧栏宽度、内容区内边距、进度条 width 等）；骨架屏与 spinner 不在同一区块混用；
+- 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；`src/index.css` 另有全站 `prefers-reduced-motion` 兜底（transition/animation 时长压到 0.01ms），覆盖不经过 motion 的 CSS 过渡（侧栏宽度、内容区内边距、进度条 width、启动画面的揭开交叉淡入等）；骨架屏与 spinner 不在同一区块混用；
   状态切换预留空间防布局跳动。根级 `MotionConfig reducedMotion="user"`（`main.tsx`）是兜底线：系统开启减弱动态
   效果时所有 motion 的位移、缩放与 layout 动画直接落位，透明度动画保留；组件自己的降级仍更细（抽屉改为 200ms 淡入、
   菜单去掉 scaleY 与交错、页面切换去掉位移）。
@@ -257,8 +257,9 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
   （`build/icon.png`）+ 20px/600 字标「Coding Usage」+ 13px muted slogan（词典 `app.splashSlogan`）。入场顺序：
   字标 0.35s 淡入上浮 → logo 延迟 0.45s 后 0.5s 淡入缩放 → slogan 延迟 0.7s 淡入；logo 之后 1.2s 呼吸
   （scale 1 → 1.03），字标持续 beui text-shimmer（2s 线性，muted-foreground → foreground → muted-foreground）。
-  揭开：`html.app-ready` 后 0.4s 交叉淡入（app 上浮 6px 归位，画面放大 1.02 淡出），减少动态效果时动画全关、
-  过渡缩到 0.2s。颜色只取 `--color-background` / `--color-foreground` / `--color-muted-foreground`，随主题；
+  揭开：`html.app-ready` 后 0.4s 交叉淡入（app 上浮 6px 归位，画面放大 1.02 淡出），减少动态效果时入场动画全关、
+  位移与缩放归零，揭开过渡由 `src/index.css` 的全局兜底压到 0.01ms（等同硬切，不再是 0.2s 淡入）。
+  颜色只取 `--color-background` / `--color-foreground` / `--color-muted-foreground`，随主题；
   窗口底色由主进程按同一主题设 `backgroundColor`（`docs/ARCHITECTURE.md` §3 第 7 条）。
 
 ## 8. 品牌点缀（Provider accent）

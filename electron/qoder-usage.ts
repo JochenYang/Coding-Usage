@@ -261,9 +261,14 @@ async function readTranscript(
       const dedupeKey = identity ? `${fileId}:id:${identity}` : `${key}:${index}`
       const previous = identity ? byIdentity.get(identity) : undefined
       if (previous === undefined) {
-        if (identity) byIdentity.set(identity, out.length)
         if (!seen.has(dedupeKey)) {
           seen.add(dedupeKey)
+          // Register the supersede index only for a record that was actually
+          // kept: a line blocked by `seen` (this session was already counted
+          // from another root) leaves nothing at that index, and a later line
+          // for the same id would append a second copy or overwrite a
+          // stranger's record.
+          if (identity) byIdentity.set(identity, out.length)
           out.push(entry)
         }
       } else {

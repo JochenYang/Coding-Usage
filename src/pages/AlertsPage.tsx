@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
+import type { InputHTMLAttributes } from 'react'
 import { Bell, CircleAlert, CircleCheck, Info, Lock } from 'lucide-react'
 import { Switch } from '@/components/beui/switch'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
+import { FirstScanState } from '@/components/common/FirstScanState'
 import { Tooltip } from '@/components/common/Tooltip'
 // The bell from the design sheet: the page's one blank spot — no alerts at
 // all — is where it belongs
@@ -22,6 +24,7 @@ import { alertDetail, alertTitle } from '@/lib/alert-text'
 import { resolveThresholds } from '@/lib/alerts'
 import type { AlertThresholds } from '@/types'
 import { useNowTick } from '@/lib/hooks/use-now-tick'
+import { useFirstScanPending } from '@/lib/hooks/use-first-scan'
 import { formatAgoShort } from '@/lib/format'
 
 export interface AlertsPageProps {
@@ -107,12 +110,60 @@ function AlertRow({ alert, now, onRead }: AlertRowProps) {
   )
 }
 
+/**
+ * A threshold field that types like a text box and commits like a setting.
+ *
+ * Writing on every keystroke made the clamp rewrite what was being typed — `1`
+ * became `5` and `9` became `50`, so `100` could never be entered, and clearing
+ * the field wrote the lower bound because `Number('')` is `0`. The draft stays
+ * local; only a committed value goes through resolveThresholds. Enter or blur
+ * commits (clamped), Escape or an empty field restores what is stored.
+ */
+function ThresholdField({
+  value,
+  onCommit,
+  ...input
+}: { value: number; onCommit: (n: number) => void } & Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'type'
+>) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    if (draft === null) return
+    const n = Number(draft)
+    setDraft(null)
+    if (draft.trim() !== '' && Number.isFinite(n)) onCommit(n)
+  }
+  return (
+    <input
+      {...input}
+      type="number"
+      value={draft ?? String(value)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          // Blur and let onBlur do the single commit: calling commit() here too
+          // would run it twice, because the blur handler still closes over the
+          // draft this render was made with.
+          e.currentTarget.blur()
+        } else if (e.key === 'Escape') {
+          setDraft(null)
+        }
+      }}
+    />
+  )
+}
+
 /** Alerts center: filterable full list of alerts plus editable rule thresholds */
 export function AlertsPage({ className }: AlertsPageProps) {
   const t = useT()
   const { alerts, markAllAlertsRead, markAlertRead, settings, updateSettings } = useData()
   const [filter, setFilter] = useState<AlertFilter>('all')
   const now = useNowTick()
+  // Alerts are derived from fetched readings: an empty list before the first
+  // cycle has finished says nothing about the accounts.
+  const firstScanPending = useFirstScanPending()
   const thresholds = settings.alertThresholds
 
   const visible = useMemo(
@@ -120,8 +171,8 @@ export function AlertsPage({ className }: AlertsPageProps) {
     [alerts, filter],
   )
 
-  // Threshold edits commit on every valid keystroke (invalid/empty input is
-  // ignored, so the field never writes garbage); resolveThresholds clamps.
+  // Threshold edits commit from ThresholdField (blur / Enter), never per
+  // keystroke; resolveThresholds clamps whatever is committed.
   const setThresholds = (patch: Partial<AlertThresholds>) => {
     updateSettings({
       ...settings,
@@ -164,10 +215,14 @@ export function AlertsPage({ className }: AlertsPageProps) {
 
       {visible.length === 0 ? (
         <div className="flex flex-1 items-center justify-center py-10">
-          <EmptyState
-            illustration={<img src={bellArt} alt="" aria-hidden className="h-24 w-auto select-none" />}
-            title={t.manage.noAlerts}
-          />
+          {firstScanPending ? (
+            <FirstScanState className="min-h-0" />
+          ) : (
+            <EmptyState
+              illustration={<img src={bellArt} alt="" aria-hidden className="h-24 w-auto select-none" />}
+              title={t.manage.noAlerts}
+            />
+          )}
         </div>
       ) : (
         <>
@@ -207,16 +262,12 @@ export function AlertsPage({ className }: AlertsPageProps) {
           <div className="flex items-center gap-2">
             <Bell className="h-3.5 w-3.5 shrink-0 text-subtle" />
             <span className="text-xs text-muted-foreground">{t.manage.thresholdResetLabel}</span>
-            <input
-              type="number"
+            <ThresholdField
               value={thresholds.resetSoonMin}
+              onCommit={(n) => setThresholds({ resetSoonMin: n })}
               min={5}
               max={720}
               step={1}
-              onChange={(e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n)) setThresholds({ resetSoonMin: n })
-              }}
               aria-label={t.manage.thresholdResetLabel}
               className="ml-auto w-20 rounded-lg border border-border bg-card px-2 py-1 text-right font-mono text-xs tabular-nums text-foreground outline-none focus:border-accent"
             />
@@ -225,16 +276,12 @@ export function AlertsPage({ className }: AlertsPageProps) {
           <div className="flex items-center gap-2">
             <Bell className="h-3.5 w-3.5 shrink-0 text-subtle" />
             <span className="text-xs text-muted-foreground">{t.manage.thresholdHighLabel}</span>
-            <input
-              type="number"
+            <ThresholdField
               value={thresholds.highUsagePct}
+              onCommit={(n) => setThresholds({ highUsagePct: n })}
               min={50}
               max={100}
               step={1}
-              onChange={(e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n)) setThresholds({ highUsagePct: n })
-              }}
               aria-label={t.manage.thresholdHighLabel}
               className="ml-auto w-20 rounded-lg border border-border bg-card px-2 py-1 text-right font-mono text-xs tabular-nums text-foreground outline-none focus:border-accent"
             />
@@ -247,17 +294,11 @@ export function AlertsPage({ className }: AlertsPageProps) {
               {LOW_BALANCE_CURRENCIES.map((code) => (
                 <label key={code} className="flex items-center gap-1.5">
                   <span className="w-8 shrink-0 font-mono text-[11px] text-subtle">{code}</span>
-                  <input
-                    type="number"
+                  <ThresholdField
                     value={thresholds.lowBalance[code] ?? 0}
+                    onCommit={(n) => setThresholds({ lowBalance: { ...thresholds.lowBalance, [code]: n } })}
                     min={0}
                     step="any"
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      if (Number.isFinite(n) && n >= 0) {
-                        setThresholds({ lowBalance: { ...thresholds.lowBalance, [code]: n } })
-                      }
-                    }}
                     aria-label={`${t.manage.thresholdLowLabel} ${code}`}
                     className="w-20 rounded-lg border border-border bg-card px-2 py-1 text-right font-mono text-xs tabular-nums text-foreground outline-none focus:border-accent"
                   />

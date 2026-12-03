@@ -7,6 +7,7 @@ import { useData } from '@/lib/data-context'
 import { useT } from '@/i18n/useT'
 import { useView } from '@/lib/router'
 import { cn } from '@/lib/cn'
+import { isTopDismissScope } from '@/lib/hooks/use-dismiss'
 import { notifySound } from '@/lib/sound'
 import { DynamicIsland, DynamicIslandView } from '@/components/beui/dynamic-island'
 
@@ -143,18 +144,67 @@ export function AlertIsland() {
 
   const open = batch.length > 0
 
-  // Auto-dismiss; the timer restarts whenever the batch changes
+  // Auto-dismiss; the timer restarts whenever the batch changes. A keyboard
+  // user who tabbed into the island (or a pointer resting on it) must not have
+  // it vanish under them, so the countdown is held while it has focus or hover
+  // and resumes from the top once they leave.
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  const held = useRef(false)
   useEffect(() => {
     if (batch.length === 0) return
-    const timer = setTimeout(dismiss, AUTO_DISMISS_MS)
-    return () => clearTimeout(timer)
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const start = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (held.current) start()
+        else dismiss()
+      }, AUTO_DISMISS_MS)
+    }
+    const setHeld = (value: boolean) => {
+      if (held.current === value) return
+      held.current = value
+      start()
+    }
+    const surface = surfaceRef.current
+    const onFocusIn = () => setHeld(true)
+    const onFocusOut = (event: FocusEvent) => {
+      if (!surface?.contains(event.relatedTarget as Node | null)) setHeld(false)
+    }
+    const onEnter = () => setHeld(true)
+    const onLeave = () => setHeld(false)
+    start()
+    surface?.addEventListener('focusin', onFocusIn)
+    surface?.addEventListener('focusout', onFocusOut)
+    surface?.addEventListener('pointerenter', onEnter)
+    surface?.addEventListener('pointerleave', onLeave)
+    return () => {
+      if (timer) clearTimeout(timer)
+      held.current = false
+      surface?.removeEventListener('focusin', onFocusIn)
+      surface?.removeEventListener('focusout', onFocusOut)
+      surface?.removeEventListener('pointerenter', onEnter)
+      surface?.removeEventListener('pointerleave', onLeave)
+    }
   }, [batch, dismiss])
+
+  // Escape dismisses it too: the island is a status surface, not a dialog, so
+  // it never took focus — but once a keyboard user is inside it, Escape is how
+  // they get it out of the way. It never claims the layer: with a drawer or a
+  // dialog open, that overlay answers the press and the island stays put.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isTopDismissScope()) dismiss()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, dismiss])
 
   if (!shown) return null
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center">
-      <div className="pointer-events-auto">
+      <div ref={surfaceRef} className="pointer-events-auto">
         <DynamicIsland
           view={open ? 'alert' : null}
           open={open}

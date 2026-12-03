@@ -8,6 +8,7 @@ import { useData } from '@/lib/data-context'
 import { getProviderEntries } from '@/lib/storage'
 import { useT } from '@/i18n/useT'
 import { cn } from '@/lib/cn'
+import { claimDismissScope, isTopDismissScope } from '@/lib/hooks/use-dismiss'
 
 /**
  * Shared "Add account" trigger: accent button + dropdown provider picker.
@@ -68,16 +69,21 @@ export function AddAccountMenu({
     setActive(null)
   }
 
-  // Close on outside pointer / Escape, same semantics as the beui popover
+  // Close on outside pointer / Escape, same semantics as the beui popover.
+  // The layer is claimed so a drawer underneath does not close on the same
+  // press, and an overlay opened over this menu takes Escape first.
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    const inside = (target: Element) => Boolean(rootRef.current?.contains(target))
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && isTopDismissScope(inside) && close()
     const onPointer = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) close()
     }
+    const release = claimDismissScope(inside)
     window.addEventListener('keydown', onKey)
     window.addEventListener('pointerdown', onPointer)
     return () => {
+      release()
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pointerdown', onPointer)
     }

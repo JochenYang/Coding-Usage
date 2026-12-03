@@ -20,9 +20,11 @@ import { useT } from '@/i18n/useT'
 import { useData } from '@/lib/data-context'
 import { KNOWN_CURRENCIES } from '@/lib/rates'
 import { clearSnapshots, getSnapshots, remapSnapshotStore, type AccountSnapshot } from '@/lib/snapshots'
-import { mergeImportedSettings, readImportedSettings } from '@/lib/settings-import'
+import { hasEncryptedKeys } from '@/lib/storage'
+import { AUTO_REFRESH_LABELS, AUTO_REFRESH_MINUTES } from '@/lib/auto-refresh'
+import { mergeImportedSettings, readImportedSettings, type SkippedGroup } from '@/lib/settings-import'
+import { buildBackupPayload } from '@/lib/settings-export'
 import { getUsageHistoryStats, purgeUsageHistory } from '@/lib/usage-store'
-import type { IntegrationsSettings, ProviderConfig } from '@/types'
 
 export interface SettingsPageProps {
   className?: string
@@ -31,6 +33,13 @@ export interface SettingsPageProps {
 // Injected by electron-vite's renderer `define` from package.json — always in
 // sync with the release version, no manual bumping.
 const APP_VERSION = __APP_VERSION__
+
+/**
+ * Mirrors MAX_PACKAGE_CHARS in electron/migration-package.ts (the sealed text
+ * is ASCII, so bytes and chars line up); the main process is still the one that
+ * decides, this only keeps an oversized file out of the renderer.
+ */
+const MIGRATION_MAX_BYTES = 24 * 1024 * 1024
 
 /** Public project repository linked from Settings → About */
 const REPO_URL = 'https://github.com/JochenYang/Coding-Usage'
@@ -223,80 +232,57 @@ export function SettingsPage({ className }: SettingsPageProps) {
   const history = useUsageHistory()
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // Auto-refresh options mirror TopBar's autoOptions; numeric values stay
-  // stable across locales so settings.autoRefreshMin migration is unaffected.
-  const autoOptions: { value: number; label: string }[] = [
-    { value: 0, label: t.autoRefresh.manual },
-    { value: 0.25, label: t.autoRefresh.sec15 },
-    { value: 0.5, label: t.autoRefresh.sec30 },
-    { value: 1, label: t.autoRefresh.min1 },
-    { value: 3, label: t.autoRefresh.min3 },
-    { value: 5, label: t.autoRefresh.min5 },
-    { value: 15, label: t.autoRefresh.min15 },
-    { value: 30, label: t.autoRefresh.min30 },
-  ]
+  // The values come from lib/auto-refresh (shared with TopBar and the backup
+  // importer); the labels are a per-value map so a new interval cannot be
+  // offered without one.
+  const autoOptions = AUTO_REFRESH_MINUTES.map((value) => ({ value, label: AUTO_REFRESH_LABELS[value](t) }))
 
-  const handleExport = () => {
-    // One snapshot list per configured account slot, keyed "providerId-index"
-    // exactly like data-context's card keys.
+  /** One snapshot list per configured account slot, keyed "providerId-index" like data-context's cards */
+  const collectSnapshots = (): Record<string, AccountSnapshot[]> => {
     const snapshots: Record<string, AccountSnapshot[]> = {}
     for (const [pid, entries] of Object.entries(settings.providers)) {
       entries.forEach((_entry, i) => {
         snapshots[`${pid}-${i}`] = getSnapshots(`${pid}-${i}`)
       })
     }
-    // Credentials never leave the machine in plaintext (AGENTS.md hard rule):
-    // strip API keys and the webhook/bot secrets from the exported copy. The
-    // import path still accepts old backups that carry keys, so existing
-    // backups keep working; after importing a stripped export the user
-    // re-enters their keys.
-    const safeProviders: Record<string, ProviderConfig[]> = {}
-    for (const [pid, entries] of Object.entries(settings.providers)) {
-      safeProviders[pid] = entries.map((entry) => ({ ...entry, apiKey: '' }))
-    }
-    const safeIntegrations: IntegrationsSettings = {
-      ...settings.integrations,
-      // Webhook URLs embed the channel key; telegram/weixin bot tokens are
-      // credentials. Chat id / user id are not secrets and are kept.
-      wecomWebhook: '',
-      feishuWebhook: '',
-      telegramBotToken: '',
-      weixinBotToken: '',
-    }
-    const payload = {
-      app: 'coding-usage',
-      exportedAt: new Date().toISOString(),
-      settings: { ...settings, providers: safeProviders, integrations: safeIntegrations },
-      snapshots,
-    }
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    return snapshots
+  }
+
+  const downloadText = (text: string, filename: string) => {
+    const blob = new Blob([text], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = 'coding-usage-backup.json'
+    anchor.download = filename
     anchor.click()
     URL.revokeObjectURL(url)
   }
 
-  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = '' // allow re-selecting the same file after a fix
-    if (!file) return
-    setImportError(null)
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(await file.text())
-    } catch {
-      setImportError(t.prefs.importBad)
-      return
-    }
+  const handleExport = () => {
+    // Credentials never leave the machine in plaintext (AGENTS.md hard rule):
+    // buildBackupPayload strips API keys and every webhook/bot/signing secret.
+    // The import path still accepts old backups that carry keys, so existing
+    // backups keep working; after importing a stripped export the user
+    // re-enters their keys. The encrypted migration package below is the only
+    // path that carries them, sealed under a passphrase.
+    downloadText(JSON.stringify(buildBackupPayload(settings, collectSnapshots()), null, 2), 'coding-usage-backup.json')
+  }
 
+  /**
+   * Apply a backup document — a plain export or the decrypted payload of a
+   * migration package. False when it is not a usable backup.
+   */
+  const applyBackup = (parsed: unknown): boolean => {
     const wrapper = (parsed ?? {}) as Record<string, unknown>
-    const imported = readImportedSettings(wrapper.settings ?? parsed)
-    if (!imported) {
-      setImportError(t.prefs.importBad)
-      return
-    }
+    // Start from a clean slate: an unusable document must not leave the last
+    // import's "some groups were skipped" notice on screen.
+    setImportSkipped(null)
+    const skipped: SkippedGroup[] = []
+    const imported = readImportedSettings(wrapper.settings ?? parsed, (group) => skipped.push(group))
+    if (!imported) return false
+    // A group the backup carried but that failed validation keeps the local
+    // value; saying so beats a bare "imported" that hides the difference.
+    setImportSkipped(skipped)
 
     updateSettings(mergeImportedSettings(settings, imported))
 
@@ -310,10 +296,118 @@ export function SettingsPage({ className }: SettingsPageProps) {
     // disabled account. Drop them from state and disk alike, then refresh.
     dropAccountResults(imported.split.reindexed)
     if (imported.split.reindexed.length > 0) void refreshAll()
+    return true
+  }
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // allow re-selecting the same file after a fix
+    if (!file) return
+    setImportError(null)
+    setImportSkipped(null)
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(await file.text())
+    } catch {
+      setImportError(t.prefs.importBad)
+      return
+    }
+    if (!applyBackup(parsed)) setImportError(t.prefs.importBad)
+  }
+
+  /** Encrypted migration package: desktop only — the crypto lives in the main process */
+  const bridge = window.desktopBridge
+  const [migPass, setMigPass] = useState('')
+  const [migPassConfirm, setMigPassConfirm] = useState('')
+  const [migImportPass, setMigImportPass] = useState('')
+  const [migNotice, setMigNotice] = useState<{ text: string; bad: boolean } | null>(null)
+  const migFileRef = useRef<HTMLInputElement>(null)
+
+  const migrationFailure = (reason: MigrationFailure): string =>
+    reason === 'weak-passphrase'
+      ? t.prefs.migrationPassShort
+      : reason === 'wrong-passphrase'
+        ? t.prefs.migrationWrongPass
+        : reason === 'bad-package'
+          ? t.prefs.migrationBadPackage
+          : t.prefs.migrationFailed
+
+  const handleMigrationExport = async () => {
+    if (!bridge) return
+    setMigNotice(null)
+    if (migPass !== migPassConfirm) {
+      setMigNotice({ text: t.prefs.migrationPassMismatch, bad: true })
+      return
+    }
+    // Before the keys are hydrated (or when safeStorage could not decrypt them)
+    // the settings still hold this machine's `enc:v3:` ciphertext. Sealing that
+    // would write a package that looks complete and restores nothing, so the
+    // export waits until the credentials are real.
+    if (hasEncryptedKeys(settings)) {
+      setMigNotice({ text: t.prefs.migrationKeysLocked, bad: true })
+      return
+    }
+    // Length is judged in the main process, so the minimum has one definition.
+    const payload = buildBackupPayload(settings, collectSnapshots(), true)
+    let result: MigrationPackResult
+    try {
+      result = await bridge.migrationPack(payload, migPass)
+    } catch {
+      setMigNotice({ text: t.prefs.migrationFailed, bad: true })
+      return
+    }
+    if (!result.ok) {
+      setMigNotice({ text: migrationFailure(result.reason), bad: true })
+      return
+    }
+    downloadText(result.text, 'coding-usage-migration.json')
+    setMigPass('')
+    setMigPassConfirm('')
+    setMigNotice({ text: t.prefs.migrationExportDone, bad: false })
+  }
+
+  const handleMigrationImport = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !bridge) return
+    setMigNotice(null)
+    setImportSkipped(null)
+    // The main process refuses anything past its cap; refusing on size first
+    // keeps a huge file out of the renderer's memory entirely.
+    if (file.size > MIGRATION_MAX_BYTES) {
+      setMigNotice({ text: t.prefs.migrationBadPackage, bad: true })
+      return
+    }
+    let result: MigrationUnpackResult
+    try {
+      result = await bridge.migrationUnpack(await file.text(), migImportPass)
+    } catch {
+      setMigNotice({ text: t.prefs.migrationFailed, bad: true })
+      return
+    }
+    if (!result.ok) {
+      setMigNotice({ text: migrationFailure(result.reason), bad: true })
+      return
+    }
+    if (!applyBackup(result.payload)) {
+      setMigNotice({ text: t.prefs.importBad, bad: true })
+      return
+    }
+    setMigImportPass('')
+    setMigNotice({ text: t.prefs.migrationImportDone, bad: false })
   }
 
   /** Inline import failure notice (themed text, not a native alert box) */
   const [importError, setImportError] = useState<string | null>(null)
+  /** Groups a backup carried but that failed validation, so the local value stayed */
+  const [importSkipped, setImportSkipped] = useState<SkippedGroup[] | null>(null)
+  const skippedLabel: Record<SkippedGroup, string> = {
+    providers: t.nav.accounts,
+    integrations: t.nav.integrations,
+    alertThresholds: t.manage.rulesTitle,
+    autoRefreshMin: t.prefs.refreshInterval,
+    displayCurrency: t.prefs.displayCurrency,
+  }
   /** "Cleared" shows for a few seconds: nothing else on the page changes when the snapshots go */
   const [cleared, setCleared] = useState(false)
   useEffect(() => {
@@ -436,6 +530,11 @@ export function SettingsPage({ className }: SettingsPageProps) {
             <p className="text-xs text-muted-foreground">{t.prefs.exportNoKeys}</p>
             <p className="text-xs text-muted-foreground">{t.prefs.importHint}</p>
             {importError && <p className="text-xs text-danger">{importError}</p>}
+            {importSkipped && importSkipped.length > 0 && (
+              <p className="text-xs text-warning">
+                {t.prefs.importPartial(importSkipped.map((group) => skippedLabel[group]))}
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -462,6 +561,85 @@ export function SettingsPage({ className }: SettingsPageProps) {
             />
           </div>
         </div>
+
+        {/* Encrypted migration package: the only export that carries credentials */}
+        {bridge && (
+          <div className="space-y-3 rounded-xl border border-border/70 p-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium">{t.prefs.migrationTitle}</h3>
+              <p className="text-xs text-muted-foreground">{t.prefs.migrationHint}</p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                value={migPass}
+                onChange={(e) => setMigPass(e.target.value)}
+                placeholder={t.prefs.migrationPass}
+                aria-label={t.prefs.migrationPass}
+                autoComplete="new-password"
+                className="w-44 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground outline-none placeholder:text-subtle focus:border-accent"
+              />
+              <input
+                type="password"
+                value={migPassConfirm}
+                onChange={(e) => setMigPassConfirm(e.target.value)}
+                placeholder={t.prefs.migrationPassConfirm}
+                aria-label={t.prefs.migrationPassConfirm}
+                autoComplete="new-password"
+                className="w-44 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground outline-none placeholder:text-subtle focus:border-accent"
+              />
+              <button
+                type="button"
+                onClick={() => void handleMigrationExport()}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-muted"
+              >
+                {t.prefs.migrationExport}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                value={migImportPass}
+                onChange={(e) => setMigImportPass(e.target.value)}
+                placeholder={t.prefs.migrationPass}
+                aria-label={t.prefs.migrationPass}
+                autoComplete="off"
+                className="w-44 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground outline-none placeholder:text-subtle focus:border-accent"
+              />
+              <button
+                type="button"
+                onClick={() => migFileRef.current?.click()}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-muted"
+              >
+                {t.prefs.migrationImport}
+              </button>
+              <input
+                ref={migFileRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleMigrationImport(e)}
+                className="hidden"
+              />
+            </div>
+
+            {migNotice && (
+              <p
+                role="status"
+                aria-live="polite"
+                className={cn('text-xs', migNotice.bad ? 'text-danger' : 'text-muted-foreground')}
+              >
+                {migNotice.text}
+              </p>
+            )}
+            {importSkipped && importSkipped.length > 0 && (
+              <p role="status" aria-live="polite" className="text-xs text-warning">
+                {t.prefs.importPartial(importSkipped.map((group) => skippedLabel[group]))}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="flex items-center justify-end gap-3">
           {cleared && (

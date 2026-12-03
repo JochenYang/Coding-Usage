@@ -88,7 +88,8 @@ Command side effects, build-output relationships and the verification flow are i
 
 ## Definition of done
 
-- Code, tests and docs agree; `npx tsc --noEmit` and `npm test` pass.
+- Code, tests and docs agree; `npx tsc --noEmit` and `npm test` pass — the same two, plus
+  `npm run build`, run on every push to `main` and every pull request (`.github/workflows/ci.yml`).
 - No link points at a document that does not exist; every document touched by the change is updated.
 - Plans, reviews and work logs stay out of the current-fact documents; no empty checklist documents
   created just to match a template.

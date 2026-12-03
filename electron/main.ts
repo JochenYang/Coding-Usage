@@ -21,6 +21,14 @@ import {
 import { autoUpdater } from 'electron-updater'
 import { readSettingsMirror, writeSettingsMirror } from './settings-mirror'
 import { Background } from './background'
+import { rendererCsp } from './csp'
+import { guardLocalNavigation } from './navigation'
+import { sanitizeScanError } from './scan-error'
+import {
+  MigrationPackageError,
+  openMigrationPackage,
+  sealMigrationPackage,
+} from './migration-package'
 import {
   guessLocale,
   loadTrayPrefs,
@@ -239,25 +247,16 @@ function openAlertsCenter(): void {
 }
 
 /**
- * Renderer CSP. Everything (icons, fonts, scripts) ships inside the bundle, so
- * the packaged policy can pin every directive to 'self'. The dev server needs
- * two extra doors: the Vite HMR websocket and the inline react-refresh
- * preamble that @vitejs/plugin-react injects into index.html.
+ * Renderer CSP for the dev server. The packaged build cannot use this path at
+ * all — it loads `dist/index.html` over file://, where no response header can
+ * be injected — so electron.vite.config.ts writes the strict policy into the
+ * page as a meta tag at build time (see electron/csp.ts, the one definition).
  */
 function applyCsp(): void {
   const dev = !app.isPackaged && Boolean(process.env.ELECTRON_RENDERER_URL)
-  const csp = [
-    "default-src 'self'",
-    dev ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
-    // React writes element style attributes; Tailwind emits a plain stylesheet
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
-    "font-src 'self' data:",
-    "connect-src 'self'" +
-      (dev ? ' ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*' : ''),
-    "object-src 'none'",
-    "base-uri 'none'",
-  ].join('; ')
+  // Packaged: nothing to inject here, the meta tag is already in the page.
+  if (!dev) return
+  const csp = rendererCsp(dev)
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -280,9 +279,17 @@ let windowBuilt = false
 // through createWindow again, and the island/background windows are ephemeral
 // by design.
 const crashTimes: number[] = []
-function registerRendererRecovery(win: BrowserWindow): void {
+/**
+ * Wires the crash recovery and reports whether this window's renderer is
+ * currently gone. The close handler needs that: the styled tray-or-quit dialog
+ * lives in the renderer, so a window whose renderer is dead can never answer
+ * it and must not have its close intercepted.
+ */
+function registerRendererRecovery(win: BrowserWindow): () => boolean {
+  let gone = false
   win.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    gone = true
     console.error(`[main] renderer gone (reason=${details.reason}, exitCode=${details.exitCode})`)
     const now = Date.now()
     while (crashTimes.length > 0 && now - crashTimes[0]! > 60_000) crashTimes.shift()
@@ -291,19 +298,32 @@ function registerRendererRecovery(win: BrowserWindow): void {
       console.error('[main] renderer crash loop; not reloading again')
       // Crash path on purpose: single bilingual string, no locale lookup — the
       // renderer (and its locale state) is gone by the time this fires.
-      dialog.showErrorBox(
-        'Coding Usage',
-        '界面进程多次崩溃，已停止自动恢复，请重启应用。\nThe interface crashed repeatedly; automatic recovery stopped. Please restart the app.',
-      )
+      // Asynchronous on purpose: showErrorBox blocks the main process until it
+      // is dismissed, which would freeze the tray, the timers and the quit
+      // sequence behind a dialog the user may never get to.
+      void dialog
+        .showMessageBox(win, {
+          type: 'error',
+          title: 'Coding Usage',
+          message:
+            '界面进程多次崩溃，已停止自动恢复，请重启应用。\nThe interface crashed repeatedly; automatic recovery stopped. Please restart the app.',
+        })
+        .catch((err: unknown) => console.error('[main] crash dialog failed', err))
       return
     }
-    win.reload()
+    if (!win.isDestroyed()) win.reload()
   })
   win.webContents.on('unresponsive', () => {
     // Recovery for a merely hung (not gone) renderer is left to the OS/user;
     // reloading here would compound the problem if it is mid-write.
     console.error('[main] renderer unresponsive')
   })
+  // A reload that lands brings the dialog back; until then this window is only
+  // a frame around a dead renderer.
+  win.webContents.on('did-finish-load', () => {
+    gone = false
+  })
+  return () => gone
 }
 
 function createWindow(): void {
@@ -345,12 +365,16 @@ function createWindow(): void {
     },
   })
   mainWindow = win
-  registerRendererRecovery(win)
-  // The window can go away without the user quitting (close to tray destroys
-  // it); the reference must not outlive it, or showMainWindow would act on a
-  // destroyed object instead of rebuilding.
+  const rendererIsGone = registerRendererRecovery(win)
+  // The window can go away without the user quitting (a real quit destroys it,
+  // and so does closing a window whose renderer is gone); the reference must
+  // not outlive it, or showMainWindow would act on a destroyed object instead
+  // of rebuilding.
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
+    // Per-window state that would otherwise leak into the next window and fire
+    // a close dialog nobody asked for.
+    pendingCloseRequest = false
   })
 
   // Renderer-initiated window.open / target="_blank" links (provider docs,
@@ -362,6 +386,12 @@ function createWindow(): void {
     }
     return { action: 'deny' }
   })
+  // The app never navigates away from its own page: a top-level navigation
+  // keeps this preload — and the whole desktopBridge with it — attached to
+  // whatever loads. In-page hash routing does not emit these events, and
+  // renderer-opened links already go to the system browser above. Same-origin
+  // reloads stay allowed so the dev server's redirects keep working.
+  guardLocalNavigation(win.webContents)
 
   // Custom caption buttons render their own hover states in the DOM, so the
   // native Window Controls Overlay stays off; report maximize transitions so
@@ -375,6 +405,14 @@ function createWindow(): void {
   // Close interception routes to the renderer's styled confirm dialog; if the
   // event lands before the page loaded, replay once it did.
   win.on('close', (e) => {
+    // A dead renderer cannot answer that dialog, so intercepting would leave
+    // the user stuck on a blank window they cannot close — the state the crash
+    // breaker ends in. Let the close through: the app stays in the tray, and
+    // the tray rebuilds a fresh window.
+    if (rendererIsGone()) {
+      rememberBounds(win)
+      return
+    }
     if (isQuitting || !win.webContents.isLoading()) {
       if (!isQuitting && !win.isDestroyed()) {
         e.preventDefault()
@@ -542,6 +580,12 @@ interface LocalAgentPayload {
 interface TokScanResult {
   /** Daily contributions from `tokscale graph` (per-day totals + client/model detail) */
   daily?: unknown
+  /**
+   * Scan failure reason. Present without `daily` when there is no stored
+   * history to fall back to, and WITH `daily` when stored history is served
+   * instead — the renderer must then show the data and flag it as stale
+   * rather than mistake the failure for a clean scan.
+   */
   error?: string
   /** Client ids whose per-client scan failed in the degraded fallback path */
   skippedClients?: string[]
@@ -762,6 +806,16 @@ function summarizeTokscaleStderr(err: string): string {
   const panic = clean.split('\n').find((l) => l.includes('panicked at'))
   const body = panic ? `${panic.trim()} | ${clean.trim()}` : clean.trim()
   return body.slice(0, 1200)
+}
+
+/**
+ * Failure text for the renderer when a scan fails. The message reaches the UI
+ * (and possibly a screenshot), so absolute paths — a panic names the session
+ * file it was reading — and credential-shaped tokens are masked before it
+ * leaves the main process (`sanitizeScanError`, shared with the model list).
+ */
+function scanFailureMessage(error: unknown): string {
+  return sanitizeScanError(error) || 'tokscale scan failed'
 }
 
 /** Run one tokscale invocation (args after the binary); resolves with parsed JSON */
@@ -1131,6 +1185,10 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
     pricing: getPricingMeta(),
     skippedClients: merged.skippedClients,
     skippedDetails: merged.skippedDetails,
+    // Same as the two paths above: without this the locally read agents
+    // (Antigravity's high-water mark in particular) never advance on this
+    // route, and every round re-adds the same generations to today.
+    commits: localCommits(),
   }
 }
 
@@ -1169,8 +1227,10 @@ async function scanPerClientWithFallback(
         payloads.push(await runTokscale(args))
       } catch (retryErr) {
         skippedClients.push(client)
-        const msg = retryErr instanceof Error ? retryErr.message : String(retryErr)
-        skippedDetails[client] = msg.slice(0, 300)
+        // The renderer shows this per-client reason in a tooltip, so it goes
+        // through the same masking as the whole-scan failure: a tokscale panic
+        // names the session file it was reading.
+        skippedDetails[client] = sanitizeScanError(retryErr)
       }
     }
   }
@@ -1399,6 +1459,34 @@ function registerIpc(): void {
       return null
     }
   })
+
+  // Encrypted migration package. The passphrase and the plaintext exist only
+  // inside these two calls: nothing is logged, and the renderer gets back
+  // either ciphertext or a failure code (AGENTS.md hard rule, ARCHITECTURE §4).
+  const migrationReason = (error: unknown): MigrationFailure =>
+    error instanceof MigrationPackageError ? error.code : 'failed'
+
+  ipcMain.handle(
+    'migration:pack',
+    async (_event, payload: unknown, passphrase: unknown): Promise<MigrationPackResult> => {
+      try {
+        return { ok: true, text: await sealMigrationPackage(payload, passphrase) }
+      } catch (error) {
+        return { ok: false, reason: migrationReason(error) }
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'migration:unpack',
+    async (_event, text: unknown, passphrase: unknown): Promise<MigrationUnpackResult> => {
+      try {
+        return { ok: true, payload: await openMigrationPackage(text, passphrase) }
+      } catch (error) {
+        return { ok: false, reason: migrationReason(error) }
+      }
+    },
+  )
 
   // Settings mirror: the renderer writes the encrypted v3 document to a file
   // in userData so a corrupted/lost localStorage leveldb can be restored.
@@ -1918,7 +2006,10 @@ function registerIpc(): void {
       } catch (e) {
         // A failed scan must not blank the dashboard: the store may already hold
         // real history. Serve it, stamped with the last successful write so the
-        // as-of label cannot claim the data is fresh.
+        // as-of label cannot claim the data is fresh — and carry the failure
+        // reason, because otherwise this result is indistinguishable from a
+        // clean scan and the card would hide the degradation.
+        const error = scanFailureMessage(e)
         const stored = readStoredContributions()
         if (stored.length > 0) {
           const repriced = (await overrideCosts({ contributions: stored })) as { contributions?: unknown }
@@ -1928,9 +2019,10 @@ function registerIpc(): void {
             ]),
             pricing: getPricingMeta(),
             scannedAt: getUsageStoreUpdatedAt() ?? now,
+            error,
           }
         }
-        return { error: String(e instanceof Error ? e.message : e) }
+        return { error }
       } finally {
         tokScanInflight = null
       }
