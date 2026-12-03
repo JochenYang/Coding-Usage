@@ -21,8 +21,9 @@ asarUnpack:
   - node_modules/@tokscale/**
   - node_modules/tokscale/**
 win:
-  # Rounded transparent app icon generated from assets/images/logo.png
-  icon: build/icon.png
+  # App icon generated from assets/images/logo.png by build/make-icons.ps1; the
+  # startup splash and the sidebar corner mark use the same file.
+  icon: build/app-icon.png
   # TODO(signing): wire Authenticode signing once a certificate is purchased.
   # With a physical/token cert (EV or OV) use one of:
   #   certificateSubjectName: "Your Company Ltd"     # OV, cert in the store

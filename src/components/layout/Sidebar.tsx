@@ -13,6 +13,12 @@ import {
   Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+// The app icon lives in build/ (generated from assets/images/logo.png by
+// build/make-icons.ps1) so the installer, the startup splash and this corner
+// mark all read one file. The artwork carries its own squircle background and
+// ~8% padding, so it sits at 32px inside the 36px button (≈27px visible) and
+// needs no tile of its own.
+import appIcon from '../../../build/app-icon.png'
 import { RefreshButton } from '@/components/beui/refresh-button'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { animate, motion, useMotionValue, useReducedMotion, useTransform, useVelocity } from 'motion/react'
@@ -273,8 +279,8 @@ export function Sidebar({
         {/* Narrow screens keep the plain logo; the md+ button holds both
             visuals (ZCode-style): the logo rests in place and fades out on
             hover while the toggle icon fades in, collapsed or not. */}
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft md:hidden">
-          <BarChart3 className="h-5 w-5 text-accent" />
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center md:hidden">
+          <img src={appIcon} alt="" className="h-8 w-8" />
         </div>
         <Tooltip
           text={collapsed ? t.nav.expandSidebar : t.nav.collapseSidebar}
@@ -290,9 +296,9 @@ export function Sidebar({
           >
             <span
               aria-hidden
-              className="absolute inset-0 flex items-center justify-center rounded-lg bg-accent-soft transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0"
+              className="absolute inset-0 flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0"
             >
-              <BarChart3 className="h-5 w-5 text-accent" />
+              <img src={appIcon} alt="" className="h-8 w-8" />
             </span>
             {collapsed ? (
               <PanelLeftOpen className="absolute inset-0 m-auto h-4 w-4 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100" />

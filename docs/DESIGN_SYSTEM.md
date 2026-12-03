@@ -158,8 +158,9 @@ style 里（CSS 改不动，尺寸只能靠 `size` 参数给），两者都需�
   页面里弹出的 Drawer / ConfirmDialog（z-40 / 50 / 999）才能盖住它们。因此**页面不得把 Drawer /
   ConfirmDialog 渲染在自身是层叠上下文的卡片里**（`relative z-0`、`isolate`），否则其 fixed 遮罩会被
   困住、落到侧栏与顶栏之下。
-- Sidebar 可收缩：logo 即切换按钮（ZCode 式）——展开/收起两态都是常态显示 logo、
-  悬停时 logo 淡出而收缩/展开图标淡入（150ms）；收起后为 64px 图标态（即窄屏形态：
+- Sidebar 可收缩：应用图标（`build/app-icon.png`，与安装包、启动画面同一张）即切换按钮（ZCode 式）——
+  32px 居中放在 36px 按钮里（作品自带 squircle 底与约 8% 留白，可见约 27px，不再垫柔底槽）；
+  展开/收起两态都是常态显示它、悬停时它淡出而收缩/展开图标淡入（150ms）；收起后为 64px 图标态（即窄屏形态：
   只留图标，导航项由右侧浮动 tooltip 补标签）。选择存 localStorage，
   `transition-[width]` 200ms 过渡（`Sidebar.tsx`）。
 - Sidebar 导航高亮是**滑动**的：悬停与选中各一个共享的运动层（`useMotionValue` 驱动，
@@ -259,7 +260,7 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
   平滑上移；减弱动态效果时 layout 关闭、只剩淡出。
 - **启动画面**（仅冷启动——本进程第一个窗口——显示，之后重建的窗口不出画面；`index.html` 内联样式，首帧即生效、
   不依赖 bundle；时序在 `src/lib/splash.ts`）：72px 应用图标
-  （`build/icon.png`）+ 20px/600 字标「Coding Usage」+ 13px muted slogan（词典 `app.splashSlogan`）。入场顺序：
+  （`build/app-icon.png`）+ 20px/600 字标「Coding Usage」+ 13px muted slogan（词典 `app.splashSlogan`）。入场顺序：
   字标 0.35s 淡入上浮 → logo 延迟 0.45s 后 0.5s 淡入缩放 → slogan 延迟 0.7s 淡入；logo 之后 1.2s 呼吸
   （scale 1 → 1.03），字标持续 beui text-shimmer（2s 线性，muted-foreground → foreground → muted-foreground）。
   揭开：`html.app-ready` 后 0.4s 交叉淡入（app 上浮 6px 归位，画面放大 1.02 淡出），减少动态效果时入场动画全关、

@@ -130,11 +130,11 @@ import type {
   AgentWriteResult,
 } from '../src/lib/agent-config'
 
-// Tray icon: 16x16 solid indigo (#6366F1) RGBA PNG. Generated offline with a
-// small Node script (hand-built PNG chunks + zlib deflate) and inlined as base64
-// to avoid shipping a separate asset file for a single-color glyph.
+// Tray icon fallback: the same 16x16 PNG as assets/images/tray-16.png, inlined
+// as base64 for the case where that path cannot be read (see trayIcon). Both
+// come from assets/images/logo.png via build/make-icons.ps1 — regenerate together.
 const TRAY_ICON_PNG_BASE64 =
-  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGNITvv4nxLMMGrAqAGjBgwXAwDvarkfnHQDVQAAAABJRU5ErkJggg=='
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAPLSURBVDhPJdPbT5t1HMfx51Yvjd6aAEYv1LGLKa6IQIQ4EHSOLHEJcpiTCcoYiTEhbsuOggMMsBOTDMego5kr5VDKofRAoQ8tHVBKBYqF9mk3mAQs0DDgeX6f39eQ/QGvm/cnH0EQBOH5BsUG1njTlMTmxXlFGvXKwRGPHByeloNDU3Jw0KUE+8aVYI9TkQyTbN7g5U0dLh63b4WVCI+ZW2b+2VUicV4hu1emUbdC1kmFhlwK9TsVMogKddsV0owStYtEOg/Rn04sqscpVvA9581zq0RDE5vc8iQKk3ML/eIW9CNR6KxR/GWNMvVwlDVZZTbpNsM9dg81Axx3J4gabUqLMLnE/hmbY2RxbcHojMJgj6LbFsUjSxQPLTt4IDLWLII12DiLeH7CjOU8HE/0MIsG+nUQS4J9TpbsHpmMjpe4w7qFjhEZRg9Hv2sd7X0etOon0eGMwOh0oMs6jPXRHGj7u+mSASHB7lUCw1MK9dq3oLVEoXdymBxPUVFxCdkZmfjs03QkqT5BSlIKLtY/htriR70xggoD0bVeOSjYPEpgP5bWvIkeF8eAbR7pqWns6xOFaNdZMTm7Av/SMnp0XejQPETD73W4pR6FenyPLvdySTBOKAG9QyadKMPsCCDn6HHUVNcyzjmeLW+wYfMomv9oQeWVOpSfvYDW+xqc+qYA339XTA+sEUkwjCuBRyLI5N1GWckZpn2sZYsLftRUNeBk/hlkZeYi40gu3n9PxQ4cSEZ+bjmrr72BmDfjqPqGWhK0TiVg2N+1TY/iohJsrK8hP/dHJCV/xeLjVSw97RhSU44i7u2DSD+chuLjRaitvomPEhLpl8pWSdBM8IA4vUTFBXlMdTgNel0Xik//jNK8MiR+mMo+SDiCg/HJ+Fj1Oc5WdSI54xQKc7+Frlukq9ptSWga48FweJpaf8vCa6+/wyqvXGN1NXdw4ouTyM4sRMKhTJZ1rIydqrjLKtpCLLusHT8UlbC9F7vkmN0OCbdt3C/6Nqn+fB5eefUNdvXiZeg7DXg3PpMlqnJYQflNln9Ow4rv/M2yS1vYl2UaZh7oZ9vrKzTjcgeERhtamsaJGnvCTNfZz3weNzZW/2WlJRWIjTmEonMtuFDfyRrvd6FLb4Z9zIMpdwBjoo86utxtwu0Rir1uwuItF5GsEPEXm/TfyjMyDQyTWtNDCwsSrUd2aW2TKLxG5HtKNBsiGnJEA+2mnZePvG7icVVmfm8mJPtCi8HwYJ9dsooBaX2HS8FVLk37meSc25Ns7t2wOCMvuHy82Rvib+3b/wHce+3ZlGE+5gAAAABJRU5ErkJggg=='
 
 // Must stay in sync with ENC_PREFIX in src/lib/storage.ts (renderer side)
 const ENC_PREFIX = 'enc:v3:'
@@ -483,19 +483,35 @@ function rebuildTrayMenu(): void {
   )
 }
 
-function createTray(): void {
-  // Rounded transparent tray icon from the bundled asset; the inlined
-  // base64 square stays as a fallback if the path is unavailable (e.g. a
-  // hacked dev layout without the assets directory).
-  let icon = nativeImage.createFromPath(join(app.getAppPath(), 'assets', 'images', 'tray-16.png'))
+/**
+ * Tray icon at the pixel size Windows draws for the current scaling. Windows
+ * renders the tray icon at 16 logical px, so a 16px bitmap on a 150% display
+ * sits letterboxed in a 24px slot (and gets upscaled, i.e. blurry). The assets
+ * are cropped to the artwork's opaque bounds by build/make-icons.ps1, so the
+ * mark fills the slot; the inlined base64 stays as a fallback if the path is
+ * unavailable (e.g. a hacked dev layout without the assets directory).
+ */
+function trayIcon(): Electron.NativeImage {
+  const scale = screen.getPrimaryDisplay().scaleFactor
+  const size = scale >= 1.75 ? 32 : scale >= 1.25 ? 24 : 16
+  let icon = nativeImage.createFromPath(join(app.getAppPath(), 'assets', 'images', `tray-${size}.png`))
   if (icon.isEmpty()) {
     icon = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_PNG_BASE64}`)
   }
-  tray = new Tray(icon)
+  return icon
+}
+
+function createTray(): void {
+  tray = new Tray(trayIcon())
   tray.setToolTip('Coding Usage')
   rebuildTrayMenu()
   // Left click also brings the window up (typical Windows tray behavior)
   tray.on('click', () => showMainWindow())
+  // Dragging the window to another display, or changing the scaling, needs the
+  // matching bitmap again.
+  screen.on('display-metrics-changed', (_event, _display, changedMetrics) => {
+    if (tray && changedMetrics.includes('scaleFactor')) tray.setImage(trayIcon())
+  })
 }
 
 // ===== tokscale local agent scanner =====
