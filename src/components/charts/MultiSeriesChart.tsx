@@ -1,5 +1,5 @@
 import { AnimatePresence, animate, motion, useInView, useReducedMotion, useTransform, type MotionValue, motionValue } from 'motion/react'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { EASE_OUT } from '@/lib/ease'
 import { formatCompactValue } from '@/lib/format'
@@ -125,7 +125,7 @@ function useAnimatedPoints(targets: PointTarget[], reduce: boolean): Map<string,
 }
 
 /** One curve: its path derives from the animated points, so it reshapes with them. */
-function Curve({
+const Curve = memo(function Curve({
   color,
   points,
   dimmed,
@@ -134,7 +134,7 @@ function Curve({
   points: (AnimatedPoint | null)[]
   dimmed: boolean
 }) {
-  const values = points.flatMap((p) => (p ? [p.x, p.y] : []))
+  const values = useMemo(() => points.flatMap((p) => (p ? [p.x, p.y] : [])), [points])
   // SVG geometry has to reshape with the data; no transform of the whole path can express it.
   const d = useTransform(values, (coords: number[]) => {
     const pts: PlotCoord[] = []
@@ -155,7 +155,7 @@ function Curve({
       transition={{ duration: 0.18, ease: EASE_OUT }}
     />
   )
-}
+})
 
 export function MultiSeriesChart({
   labels,
@@ -171,6 +171,16 @@ export function MultiSeriesChart({
   const fmt = formatValue ?? formatCompactValue
   const reduce = useReducedMotion() ?? false
   const [hover, setHover] = useState<number | null>(null)
+  // Hover arrives at pointer rate; the chart only needs one state update per
+  // frame. Coalesce to rAF and keep the latest index if the frame lands after
+  // the event.
+  const pendingHover = useRef<number | null>(null)
+  const hoverRaf = useRef(0)
+  const cancelHoverRaf = () => {
+    if (hoverRaf.current) cancelAnimationFrame(hoverRaf.current)
+    hoverRaf.current = 0
+  }
+  useEffect(() => cancelHoverRaf, [])
   // Before the empty-state return below: hooks may not sit behind an early exit
   const { keyboard, frameProps } = useChartKeyboard(labels.length, hover, setHover)
   // Keyed on a content signature rather than on the array identities: callers
@@ -211,6 +221,12 @@ export function MultiSeriesChart({
     // arrays the caller rebuilds each render must not invalidate this memo.
   }, [series, labels.length, maxTick, innerH])
   const points = useAnimatedPoints(targets, reduce)
+  // Stable per-series point arrays so the memoised Curve skips re-rendering on
+  // hover-driven renders (the hover state lives in this component).
+  const seriesPoints = useMemo(
+    () => new Map(series.map((s) => [s.id, labels.map((_, i) => points.get(pointKey(s.id, i)) ?? null)])),
+    [series, labels, points],
+  )
 
   const ref = useRef<HTMLDivElement>(null)
   const inView = useInView(ref, { once: true, amount: 0.3 })
@@ -249,7 +265,18 @@ export function MultiSeriesChart({
         best = i
       }
     }
-    setHover(best)
+    pendingHover.current = best
+    if (hoverRaf.current === 0) {
+      hoverRaf.current = requestAnimationFrame(() => {
+        hoverRaf.current = 0
+        setHover(pendingHover.current)
+      })
+    }
+  }
+  const clearHover = () => {
+    cancelHoverRaf()
+    pendingHover.current = null
+    setHover(null)
   }
 
   // Rank rows at the hovered index (largest first), skipping series that were
@@ -330,7 +357,7 @@ export function MultiSeriesChart({
           aria-hidden="true"
           className="block"
           onMouseMove={onMove}
-          onMouseLeave={() => setHover(null)}
+          onMouseLeave={clearHover}
         >
           <defs>
             <clipPath id={`${clipId}-clip`}>
@@ -397,7 +424,7 @@ export function MultiSeriesChart({
                   key={s.id}
                   color={s.color}
                   dimmed={s.active === false}
-                  points={labels.map((_, i) => points.get(pointKey(s.id, i)) ?? null)}
+                  points={seriesPoints.get(s.id) ?? []}
                 />
               ))}
             </motion.g>
