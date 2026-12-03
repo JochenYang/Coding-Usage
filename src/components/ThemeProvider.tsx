@@ -7,9 +7,10 @@ import {
   useState,
 } from 'react'
 import type { ReactNode } from 'react'
+import { DEFAULT_THEME_MODE, THEME_STORAGE_KEY, parseThemeMode, type ThemeMode } from '@/lib/theme-pref'
 
-/** 用户在 UI 上选择的主题模式 */
-export type ThemeMode = 'light' | 'dark' | 'system'
+/** 用户在 UI 上选择的主题模式（类型与默认值在 lib/theme-pref，preload 共用） */
+export type { ThemeMode }
 /** 实际生效的主题（system 模式会再解析为 light 或 dark） */
 export type ResolvedTheme = 'light' | 'dark'
 
@@ -19,20 +20,18 @@ interface ThemeContextValue {
   resolved: ResolvedTheme
 }
 
-const STORAGE_KEY = 'coding-usage.theme.v1'
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 /** lazy 读取 localStorage，避免 SSR / 同步首屏读不到 storage 时给出错误初始值。
  *  无存储记录时默认深色（桌面壳的设计基准），而非跟随系统。 */
 function readStoredTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'dark'
+  if (typeof window === 'undefined') return DEFAULT_THEME_MODE
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
+    return parseThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY))
   } catch {
     // localStorage 可能被禁用（隐私模式 / 配额异常），退回默认
+    return DEFAULT_THEME_MODE
   }
-  return 'dark'
 }
 
 function getSystemPref(): ResolvedTheme {
@@ -122,7 +121,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyResolvedToDom(t === 'system' ? getSystemPref() : t)
     setThemeState(t)
     try {
-      window.localStorage.setItem(STORAGE_KEY, t)
+      window.localStorage.setItem(THEME_STORAGE_KEY, t)
     } catch {
       // 配额满 / 隐私模式写不进去，状态仍然在内存里
     }

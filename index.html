@@ -11,8 +11,9 @@
          in dev (CSS injected by JS) and build alike; the colour tokens and
          the page background itself still come from index.css. The window's
          own background colour (electron/main.ts) only covers show() → this
-         frame. Colours follow the theme ThemeProvider resolves before the
-         first paint. `html.app-ready` (src/lib/splash.ts) crossfades the app
+         frame. Colours follow the theme the preload puts on <html> before the
+         first paint (electron/preload.ts); ThemeProvider keeps it in sync after
+         that. `html.app-ready` (src/lib/splash.ts) crossfades the app
          in and the splash out; main.tsx removes it for the overlay routes.
          Recipe: docs/DESIGN_SYSTEM.md §7. */
       #root {

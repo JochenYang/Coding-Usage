@@ -1,6 +1,39 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import type { AlertItem } from '../src/lib/alerts'
+import { THEME_STORAGE_KEY, isDarkMode, parseThemeMode } from '../src/lib/theme-pref'
+
+/**
+ * Paint the theme before the first frame. ThemeProvider adds `<html class="dark">`
+ * from an effect, which runs after that frame, so a dark launch would show one
+ * light frame: the splash paints from index.css tokens, and the window's own
+ * background colour only covers the gap before the first frame. The preload runs
+ * at document start and is not subject to the page CSP, which is
+ * `script-src 'self'` in the packaged build — an inline bootstrap script there
+ * would be blocked.
+ */
+function paintThemeEarly(): boolean {
+  const root = document.documentElement
+  if (!root) return false
+  try {
+    const mode = parseThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY))
+    const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+    if (isDarkMode(mode, systemDark)) root.classList.add('dark')
+  } catch {
+    // Storage or matchMedia unavailable: ThemeProvider's effect still applies the class.
+  }
+  return true
+}
+
+if (!paintThemeEarly()) {
+  // Document start can run before the parser has created <html>. The first paint
+  // cannot happen before it exists, and a MutationObserver callback runs as a
+  // microtask right after it appears — still ahead of that paint.
+  const observer = new MutationObserver(() => {
+    if (paintThemeEarly()) observer.disconnect()
+  })
+  observer.observe(document, { childList: true })
+}
 
 /**
  * Secure bridge between the renderer and the main process. Channel names and

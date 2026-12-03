@@ -57,8 +57,8 @@ src/
                           # 由 settings.uiSounds（默认关）门控；只接复制成功 / 刷新完成 / 测试推送
                           # 成功 / 新告警四个完成事件，开关关着时不创建 context
   lib/splash.ts           # 启动画面的揭开时序：index.html 的静态 #splash 是主窗口首帧；App 首个 effect 在
-                          # 页面加载 ≥ MIN_SPLASH_MS 后加 html.app-ready 交叉淡入并移除节点；覆盖路由不挂；
-                          # bundle 运行期抛错或超时由它兜底揭开
+                          # 首帧起 ≥ MIN_SPLASH_MS、且 slogan 写入后 ≥ MIN_SLOGAN_MS 才加 html.app-ready
+                          # 交叉淡入并移除节点；覆盖路由不挂；bundle 运行期抛错或超时由它兜底揭开（提前揭开打 warn）
   i18n/                   # zh-CN / en-US 词典 + LocaleProvider + useT
 ```
 
@@ -327,7 +327,10 @@ electron/
    它是 `show()` 到渲染器首个合成帧之间露出的底色，必须等于页面的 `--color-background`（测试钉住），
    否则浅色用户每次启动先看到深色空窗。主窗口的首帧则是 `index.html` 里的静态启动画面 `#splash`
    （内联样式，不依赖 bundle）：应用图标 + 字标 shimmer + 一句 slogan（词典 `app.splashSlogan`，`main.tsx`
-   挂载前按已存语言写入）；`App` 首个 effect 在页面加载 ≥ `MIN_SPLASH_MS` 后加 `html.app-ready` 交叉淡入并
+   挂载前按已存语言写入）；底色与字色取 `index.css` 的 token，`<html class="dark">` 由 **preload** 在
+   document start 按同一份 localStorage 偏好挂上（`src/lib/theme-pref.ts`）——`ThemeProvider` 只在 effect
+   里补挂，那已是首帧之后，不这样做深色用户会先看到一帧浅色启动画面；`App` 首个 effect 在首帧起
+   ≥ `MIN_SPLASH_MS`（且 slogan 写入后 ≥ `MIN_SLOGAN_MS`）才加 `html.app-ready` 交叉淡入并
    移除节点（`src/lib/splash.ts`），bundle 运行期抛错或超时由同一模块兜底揭开；`#/island`、`#/background`
    两个覆盖路由在 `main.tsx` 里直接移除画面并置 `app-ready`。启动画面只在**冷启动**（本进程第一个窗口）出现：
    同一进程内后来重建的窗口（窗口被意外销毁后再建）由主进程带 `?splash=0` 加载，渲染层走同一分流直接出界面。没有窗口期间，主进程按

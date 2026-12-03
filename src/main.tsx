@@ -5,7 +5,7 @@ import './index.css'
 import App from './App'
 import { LocaleProvider, dictFor, loadInitialLocale } from './i18n/LocaleProvider'
 import { ThemeProvider } from './components/ThemeProvider'
-import { armSplashFallback, skipSplashFor } from './lib/splash'
+import { armSplashFallback, markSloganFilled, skipSplashFor } from './lib/splash'
 
 // The static splash in index.html is the cold launch's first paint. The island
 // overlay and the hidden cycle window load this same bundle, and a window rebuilt
@@ -21,6 +21,9 @@ if (skipSplashFor(window.location.search, window.location.hash)) {
   armSplashFallback()
   const slogan = document.querySelector<HTMLElement>('.splash-slogan')
   if (slogan) slogan.textContent = dictFor(loadInitialLocale()).app.splashSlogan
+  // The reveal waits until the slogan has been readable (lib/splash.ts): the
+  // bundle can evaluate seconds into a cold start, well after the first paint.
+  markSloganFilled()
 }
 
 // LocaleProvider must wrap ThemeProvider so ThemeProvider's children (Header)
