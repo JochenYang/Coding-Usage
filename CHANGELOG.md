@@ -10,13 +10,19 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
-## [v0.12.0] - 2026-12-03
+## [v0.12.0] - 2026-12-11
 
 ### 中文
+- 界面：切页改为纯淡入（去掉整页水平位移），入场 220→140 ms、旧页停留 120→80 ms——点击到内容到位更快
+- 界面：关闭确认框改为弹簧生长（约 260 ms，此前 180 ms 线性收尾），遮罩与正文淡入同步放缓，弹出更有重量感
+- 性能：下拉面板的尺寸测量不再在每次渲染时强制读取布局并重建 ResizeObserver
 - 修复：关闭「桌面灵动岛」后新告警仍会在应用窗口顶部弹出——现在关闭即完全不弹（浏览器模式没有这个开关，仍在窗口内提示）；提醒中心与铃铛角标照常更新
 - 修复：Start 菜单与任务栏里的图标比同屏应用小一圈——安装包图标改为把 logo 自带的透明留白裁掉、按 98% 画布铺满（启动画面、favicon 与侧栏角标仍用带留白的原图）
 
 ### English
+- UI: page switches now fade only (no whole-page horizontal slide), with a 140 ms enter and an 80 ms outgoing hold (down from 220/120 ms), so clicks land sooner
+- UI: the close confirmation grows out of the caption X on a spring (~260 ms, previously a 180 ms linear ease), with the scrim and body fade slowed to match
+- Performance: the dropdown panel no longer forces a layout read and rebuilds its ResizeObserver on every render
 - Fixed: with the desktop island switched off, new alerts still popped inside the app window — off now means no popup at all (the browser build has no such toggle and keeps the in-window island); the alert centre and bell badge still update
 - Fixed: the Start menu / taskbar tile read smaller than its neighbours — the installer icon now crops the logo's built-in transparent padding and fills 98% of the canvas (the splash, favicon and sidebar corner mark keep the padded artwork)
 
