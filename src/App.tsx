@@ -54,19 +54,19 @@ if (!skipSplashFor(window.location.search, window.location.hash)) {
 
 /**
  * The enter animation of a page, at module scope so every mount sees the same
- * objects. No delay: the outgoing fade overlaps it (see PageLayer), so a delay
- * only bought a dead 60 ms before each page appeared — lag on every click,
- * worst when clicking through the rail quickly.
+ * objects. Opacity-only (no horizontal slide — translating the whole page
+ * amplifies perceived sluggishness across large areas) with no delay and a
+ * short 140 ms enter / 80 ms outgoing fade overlap so clicks register quickly.
  */
-const PAGE_INITIAL = { opacity: 0, x: -12 }
+const PAGE_INITIAL = { opacity: 0 }
 const PAGE_INITIAL_REDUCED = { opacity: 0 }
-const PAGE_ENTER = { opacity: 1, x: 0 }
+const PAGE_ENTER = { opacity: 1 }
 const PAGE_ENTER_REDUCED = { opacity: 1 }
-const PAGE_ENTER_TRANSITION = { duration: 0.22, ease: EASE_OUT }
-const PAGE_ENTER_TRANSITION_REDUCED = { duration: 0.15 }
+const PAGE_ENTER_TRANSITION = { duration: 0.14, ease: EASE_OUT }
+const PAGE_ENTER_TRANSITION_REDUCED = { duration: 0.12 }
 /** How long the page being replaced stays on screen while it fades */
-const PAGE_FADE_MS = 120
-const PAGE_FADE_MS_REDUCED = 150
+const PAGE_FADE_MS = 80
+const PAGE_FADE_MS_REDUCED = 120
 
 /**
  * Page layer: the current page, plus at most one fading copy of the page it
@@ -275,12 +275,12 @@ function Shell() {
 
   return (
     <AppShell view={view} navigate={navigate}>
-      {/* Page switch: the outgoing page only fades (the scroll offset is kept,
+      {/* Page switch: the outgoing page fades out (the scroll offset is kept,
           so it may leave the viewport before it is gone) while the next one
-          slides in from the rail's side, overlapping it. The commit itself
-          waits for the next chunk (startTransition above), so the old page
-          never fades to a blank. See PageLayer for why the two slots are
-          hand-rolled instead of AnimatePresence. */}
+          fades in over it. The commit itself waits for the next chunk
+          (startTransition above), so the old page never fades to a blank. See
+          PageLayer for why the two slots are hand-rolled instead of
+          AnimatePresence. */}
       <Suspense fallback={null}>
         <PageLayer view={view} render={pageFor} />
       </Suspense>
