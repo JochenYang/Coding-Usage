@@ -316,15 +316,20 @@ export function SelectContent({ className, children }: SelectContentProps) {
   const open = ctx.open;
   const { setPlacement } = ctx;
 
+  // Measure once on mount and let ResizeObserver track size changes — without
+  // [], every render forced a synchronous offsetHeight read and recreated the observer.
   useLayoutEffect(() => {
     const node = innerRef.current;
     if (!node) return;
-    const measure = () => setHeight(node.offsetHeight);
+    const measure = () => {
+      const next = node.offsetHeight;
+      setHeight((prev) => (prev === next ? prev : next));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  });
+  }, []);
 
   // On open, flip upward when there isn't room below and there's more above.
   useLayoutEffect(() => {
