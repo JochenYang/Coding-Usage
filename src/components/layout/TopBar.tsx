@@ -73,9 +73,15 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   // Set when "to tray" was chosen while the dialog was up: the window hides
   // only after the exit fade has run (see hideWindowAfterExit).
   const hideAfterExit = useRef(false)
-  // The dialog grows out of the caption X and shrinks back onto it
+  // The dialog grows out of the caption X and shrinks back onto it; a spring
+  // gives the large panel's expansion physical weight rather than snapping linearly.
   const closeBtnRef = useRef<HTMLButtonElement>(null)
-  const { panelRef: closePanelRef, from: closeFrom } = useGrowFrom(closeOpen, closeBtnRef, reduceMotion)
+  const { panelRef: closePanelRef, from: closeFrom } = useGrowFrom(
+    closeOpen,
+    closeBtnRef,
+    reduceMotion,
+    { type: 'spring', stiffness: 240, damping: 26, mass: 0.9 },
+  )
   useFocusTrap(closePanelRef, closeOpen)
   // Escape on window with the layer claimed: the panel's own keydown missed
   // the press whenever focus sat outside it, and an overlay above this dialog
@@ -363,7 +369,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.15 }}
+            transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
             // Backdrop click cancels; Escape is handled on window above
             onClick={(e) => {
               if (e.target === e.currentTarget) setCloseOpen(false)
@@ -378,12 +384,12 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={growExit(closeFrom, reduceMotion, 0.18)}
-              transition={{ duration: reduceMotion ? 0.15 : 0.18, ease: EASE_OUT }}
+              transition={{ duration: reduceMotion ? 0.15 : 0.2, ease: EASE_OUT }}
             >
               {/* Body joins once the panel has mostly unfolded */}
               <motion.div
                 initial={reduceMotion ? false : { opacity: 0 }}
-                animate={{ opacity: 1, transition: { delay: reduceMotion ? 0 : 0.09, duration: 0.12 } }}
+                animate={{ opacity: 1, transition: { delay: reduceMotion ? 0 : 0.12, duration: 0.12 } }}
               >
               {/* The leaving copy keeps the props it was frozen with, so the
                   content goes inert through the provider above: a second press
