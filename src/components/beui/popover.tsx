@@ -509,7 +509,13 @@ export function PopoverTrigger({ children }: PopoverTriggerProps) {
     ctx.triggerMode === "hover"
       ? {
           onFocus: compose("onFocus", ctx.openHover),
-          onBlur: compose("onBlur", ctx.scheduleClose),
+          // Focus moving onward into the panel keeps it open: the panel is portalled to the
+          // end of the body, so it is not inside the trigger's subtree for a focus check.
+          onBlur: compose<React.FocusEvent<HTMLElement>>("onBlur", (event) => {
+            const next = event.relatedTarget as Node | null;
+            if (next && ctx.contentRef.current?.contains(next)) return;
+            ctx.scheduleClose();
+          }),
           onPointerDown: observe<React.PointerEvent>(
             "onPointerDown",
             (event) => tap.start(event, ctx.open),
@@ -632,6 +638,25 @@ export function PopoverContent({ children, className, ariaLabel }: PopoverConten
       ? makeHoverHandlers(panelHover, keepOpen, scheduleClose)
       : {};
 
+  // Focus inside the panel counts as still hovering the trigger that opened it: moving from
+  // the trigger into the panel keeps it open, and only leaving both closes it.
+  const focusHandlers =
+    triggerMode === "hover"
+      ? {
+          onFocus: () => keepOpen(),
+          onBlur: (event: React.FocusEvent<HTMLDivElement>) => {
+            const next = event.relatedTarget as Node | null;
+            if (
+              next &&
+              (contentRef.current?.contains(next) ||
+                triggerRef.current?.contains(next))
+            )
+              return;
+            scheduleClose();
+          },
+        }
+      : {};
+
   // Match the server and first client render, then attach the portal after
   // hydration. This preserves SSR without regenerating the page on the client.
   if (!portalReady) return null;
@@ -725,6 +750,7 @@ export function PopoverContent({ children, className, ariaLabel }: PopoverConten
             role="dialog"
             aria-label={ariaLabel}
             {...hoverHandlers}
+            {...focusHandlers}
             style={{
               position: "absolute",
               left: geo.panel.x,
