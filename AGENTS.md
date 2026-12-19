@@ -29,8 +29,6 @@
    the trends-page credits series are shipped; the cost column stays 0 — credits are not converted
    to USD — semantics live in that plan doc); [motion-electron-hardening.md](./docs/plans/motion-electron-hardening.md)
    (the motion/Electron hardening batch from the 2026-12-03 review);
-   [motion-remediation-2026-12.md](./docs/plans/motion-remediation-2026-12.md) (the feel and redundancy
-   fixes from the 2026-12-19 motion review);
    [full-audit-remediation-2026-12.md](./docs/plans/full-audit-remediation-2026-12.md)
    (the four remediation batches from the 2026-12-03 full-project audit)
 
