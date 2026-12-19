@@ -1,6 +1,6 @@
 # 动效审查整改（2026-12-19：手感与冗余）
 
-- Status: done
+- Status: archived (done; 发布于 v0.12.1)
 - Plan date: 2026-12-19
 - Risk: medium（渲染层共享组件，用户可感知；无安全与数据面）
 
