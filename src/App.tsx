@@ -59,9 +59,7 @@ if (!skipSplashFor(window.location.search, window.location.hash)) {
  * short 140 ms enter / 80 ms outgoing fade overlap so clicks register quickly.
  */
 const PAGE_INITIAL = { opacity: 0 }
-const PAGE_INITIAL_REDUCED = { opacity: 0 }
 const PAGE_ENTER = { opacity: 1 }
-const PAGE_ENTER_REDUCED = { opacity: 1 }
 const PAGE_ENTER_TRANSITION = { duration: 0.14, ease: EASE_OUT }
 const PAGE_ENTER_TRANSITION_REDUCED = { duration: 0.12 }
 /** How long the page being replaced stays on screen while it fades */
@@ -131,8 +129,8 @@ function PageLayer({ view, render }: { view: View; render: (v: View) => ReactNod
           >
             <motion.div
               key={slotView}
-              initial={reduce ? PAGE_INITIAL_REDUCED : PAGE_INITIAL}
-              animate={reduce ? PAGE_ENTER_REDUCED : PAGE_ENTER}
+              initial={PAGE_INITIAL}
+              animate={PAGE_ENTER}
               transition={reduce ? PAGE_ENTER_TRANSITION_REDUCED : PAGE_ENTER_TRANSITION}
             >
               {render(slotView)}
