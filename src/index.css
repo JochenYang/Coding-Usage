@@ -167,6 +167,30 @@ html[data-theme-vt]::view-transition-new(root) {
   }
 }
 
+/* Press feedback for every plain button: while it is held the button eases
+   down to 97% of its size over 120ms; the moment it is released the animation
+   is gone and the button is back at once. It is an animation rather than a
+   transition on purpose: an animation leaves the button's own `transition`
+   (colours and hover fades) alone, while the `transform: scale(0.97)` under it
+   is the resting value the animation lands on. Buttons that stand for another
+   control (a switch, an option, a menu item, a tab, a dropdown or popover
+   trigger) keep the feedback of that control, and the caption buttons opt out
+   with `data-no-press` to match the native title bar. The icon buttons built
+   on motion carry their own `whileTap` spring and opt out too — a CSS animation
+   would override the inline transform it writes. */
+@keyframes button-press {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(0.97);
+  }
+}
+button:not(:disabled):not([role]):not([aria-haspopup]):not([data-no-press]):active {
+  transform: scale(0.97);
+  animation: button-press 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 /* Reduced motion: the JS side is covered by MotionConfig (main.tsx) and each
    motion component reads useReducedMotion(); this covers the residual CSS
    transitions (sidebar width, content-area padding, progress bars, hover
@@ -180,5 +204,10 @@ html[data-theme-vt]::view-transition-new(root) {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  /* A press is still answered, by the button's own active colour — not by movement. */
+  button:not(:disabled):not([role]):not([aria-haspopup]):not([data-no-press]):active {
+    transform: none;
+    animation: none;
   }
 }
