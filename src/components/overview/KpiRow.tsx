@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn'
 import { currencySymbol, formatAmount, formatCompactValue } from '@/lib/format'
 import type { BalanceProviderInfo, KpisVM } from '@/lib/overview'
 import { ProviderLogo } from '@/components/ProviderLogo'
-import { Tooltip } from '@/components/beui/tooltip'
+import { Tooltip } from '@/components/common/Tooltip'
 import { useLocale } from '@/i18n/LocaleProvider'
 import { StatCard } from '@/components/common/StatCard'
 import { useT } from '@/i18n/useT'
@@ -87,10 +87,10 @@ export function KpiRow({ kpis, displayCurrency, balanceItems, className }: KpiRo
       />
     )
   } else if (balanceInfos.length > 1) {
-    // beui's motion Tooltip, anchored to the FIGURE rather than the card: the
+    // The floating Tooltip, anchored to the FIGURE rather than the card: the
     // card reserves a footer line below the value, so anchoring to the card
-    // edge left the panel ~85px below the number it describes. Wrapping the
-    // value line puts the panel right under the figure it breaks down.
+    // edge left the bubble ~85px below the number it describes. Wrapping the
+    // value line puts it right under the figure it breaks down.
     balanceCard = (
       <StatCard
         title={t.overview.kpiBalance}
@@ -111,10 +111,11 @@ export function KpiRow({ kpis, displayCurrency, balanceItems, className }: KpiRo
         value={balanceValue}
         valueSlot={
           <Tooltip
+            floating
             side="bottom"
-            wrapperClassName="mt-2 w-full justify-start"
-            className="w-max whitespace-normal p-2.5 text-left font-normal"
-            content={
+            className="relative mt-2 w-full justify-start align-middle"
+            bubbleClassName="w-max whitespace-normal p-2.5 text-left font-normal"
+            text={
               <ul className="space-y-1.5">
                 {balanceInfos.map((info) => (
                   <li key={`${info.def.id}|${info.unit}`}>

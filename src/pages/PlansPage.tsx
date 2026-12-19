@@ -34,7 +34,7 @@ import { LocalQuotaCard } from '@/components/overview/LocalQuotaCard'
 import { QoderQuotaCard } from '@/components/overview/QoderQuotaCard'
 import { SUBSCRIPTION_CARDS, type SubscriptionCardGroup } from '@/lib/subscription-cards'
 import { Drawer } from '@/components/beui/drawer'
-import { Tooltip } from '@/components/beui/tooltip'
+import { Tooltip } from '@/components/common/Tooltip'
 import { Switch } from '@/components/beui/switch'
 import {
   Select,
@@ -573,7 +573,7 @@ export function PlansPage({ onAddAccount }: PlansPageProps) {
                       className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-muted"
                     >
                       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-foreground">
-                        <Tooltip content={card.name} side="left" wrapperClassName="min-w-0 flex-1">
+                        <Tooltip text={card.name} side="left" floating className="min-w-0 flex-1">
                           <span className="block truncate">{card.name}</span>
                         </Tooltip>
                         {card.experimental && (
