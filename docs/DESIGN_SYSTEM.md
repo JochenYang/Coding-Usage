@@ -193,12 +193,12 @@ style 里（CSS 改不动，尺寸只能靠 `size` 参数给），两者都需�
 | Switch | — | Default · Disabled（果冻抖动提示） · Pressed（挤压） | 轨道 `bg-accent` 开 / `bg-muted` 关，拇指纯白（跨主题恒定，显式例外）；焦点环 `ring-ring` |
 | Loader | 1 种 `variant`（`dots`） | Loading · reduced-motion（透明度脉冲） | `role=status` + `sr-only` 标签；`size/speed` 受控；全仓仅 `dots` 在用，其余 16 种动画变体已删除 |
 | Select | Trigger/Content/Item 组合 | Default · Hover · Focus-visible · Open（果冻圆角 morph）· Disabled · Selected（√标记） | 面板绝对定位于 field 内；多 Select 叠放时由布局层控单开；`inert` 关闭态 |
-| Popover | `click/hover` · `top/bottom` · 对齐三档 | Default · Open（gooey 形变）· Esc/外部关闭（焦点回触发器） | 面板 `max-w-[min(92vw,20rem)] p-4`；hover 模式 120ms 关闭延迟；触屏上 tap 同样可开 |
+| Popover | `click/hover` · `top/bottom` · 对齐三档 | Default · Open（gooey 形变）· Esc/外部关闭（焦点回触发器） | 面板 `max-w-[min(92vw,20rem)] p-4`；hover 模式下指针或焦点停留 150ms 才打开（扫过或 Tab 经过不弹），离开后 120ms 关闭，指针移入面板则立即取消关闭；触屏上 tap 同样可开 |
 | Popconfirm | 基于 Popover（click 触发）；`align` 三档（默认 `end`）· `side top/bottom` | Default · Open（焦点落在「取消」）· Esc / 点击外部取消 | 小而明确的就地确认：清除派生数据、删除列表行、断开可重连的授权。面板 `w-72 p-3.5`，左侧警示图标（危险动作为红色三角），右侧「问句标题 + 一句后果」两行，按钮用短动词（删除 / 清除 / 断开）——标题、说明、按钮三处不重复同一句话，也不写「确定」；触发器上挂着 Tooltip 时，确认打开期间传 `disabled` 让 Tooltip 休息 |
-| ConfirmDialog | — | Default · Focus（危险确认） | 重要决策与离开确认：带范围的永久删除、放弃未保存的修改。按钮写结果不写「确定 / 取消」（「永久删除 / 保留历史」「放弃修改 / 继续编辑」）；就地的小操作改用 Popconfirm |
+| ConfirmDialog | 默认的取消 / 确认对，或调用方自带的 `actions`；可选 `children`（说明与按钮之间的内容）、`originRef`、`growTransition` | Default · Focus（危险确认） | 重要决策与离开确认：带范围的永久删除、放弃未保存的修改。按钮写结果不写「确定 / 取消」（「永久删除 / 保留历史」「放弃修改 / 继续编辑」）；就地的小操作改用 Popconfirm。标题栏的「托盘或退出」关闭框也是它：`actions` 放取消 / 退出 / 托盘，`children` 放「本次运行不再询问」 |
 | LineChart / DonutChart | 自研 SVG（无图表库依赖；DonutChart 的联动模型移植自 beui.dev/charts/donut-chart）；DonutChart 图例默认「数值 占比」两列对齐，`legendValue={false}` 只留百分比 | LineChart：Default · Hover（十字线 + HTML tooltip）· Empty（`<2` 点显示 `—`）。DonutChart：Default · Focus（hover 环上的段或图例行：该段沿环心 `scale 1.05` 弹出、其余淡到 0.3、中心读数切到该段的值与名字、图例行 `bg-muted`）· Empty（`border` 轨道环） | 网格 `border` 虚线、刻度 `subtle 10px`、线/面 `accent`；tooltip 固定字号 HTML 渲染；x 标签 thinning ≤7。DonutChart：环在 200×200 viewBox 内按 `size` 缩放，圆头弧、段间 2.5°；首次进入视口环从 −90° 转入、各段顺时针依次淡入；hover 命中区是静态加宽的透明弧（弹出的段不会滑出指针）；图例行是 roving tabindex 的按钮（一个 tab 停靠点，方向键切换）；中心 caption 在 focus 态只显示名字（环孔放不下「名字 · 占比」，占比在图例高亮行）；图例行下有 share bar |
 | StackedBarLineChart / MultiSeriesChart / ModelCompareChart | 趋势页三图（自研 SVG）：堆叠柱 缓存读取（含写入）→ 输入 → 输出 + 右轴速度线；分模型多线（动画层移植自 beui.dev/charts/line-chart）；横向条形排名 | Default · Hover（十字线 + HTML tooltip，含今天或未满周期的末列带「部分周期」）· Empty（`—`） | 轴按计数总量取最大，不从柱高推；速度线在没有可用时长的列**断开**（不画 0），每段一条 path、孤立点画圆点；分模型图例的点击是筛选模型，提示里写明；chip 超过 24 个时在筛选卡片里说明、曲线超过 8 条时在图下说明截断。MultiSeriesChart：每个数据点是一对弹簧 `motionValue`，切范围/筛选时曲线形变而非重绘；首次进入视口曲线从左向右扫入（clip-path）；hover 的十字线是两端渐隐的竖线 + 各系列 halo 圆点，十字线右侧曲线后退（mask 变暗到 0.55）；x 轴上被 hover 的日期滚入黑 pill，挡到的邻标签让位；tooltip 仍是现有 `ChartTooltip`（静态定位）；图例、键盘导航、`sr-only` 播报、8 条截断说明不变 |
-| 微交互（`beui/copy-button` `status-icon` `refresh-button` `notification-bell` `send-button`） | 移植自 beui.dev/micro-interactions；只接「完成」反馈，不接每个点击；触屏门控用 `useHoverCapable` | CopyButton：Default · Copied（✓ 描边 1.6 s）；StatusIcon：`syncing / success / error`；RefreshButton：Default · Busy（受控 `busy`，wind-up → 旋转 → 完成 ✓；✓ 期间可再次点击立即重转）；NotificationBell：受控 `count`，数量上升时摆动 + 徽标 pop；SendButton：受控 `state` `idle / sending / sent`（纸飞机飞出 → 三点 → ✓ 回场） | 接入点：TopBar 刷新与铃铛、侧栏与本地用量卡刷新、集成页复制与发送测试（含微信渠道）、Agent 配置页重新读取与连通性状态；颜色只用项目 token（`success / online-text / warning / danger`），弹簧就近声明；全部读 `useReducedMotion`；图标按钮的 accessible name 由接入点的 `aria-label` 提供，`StatusIcon` 在 `decorative` 时 `aria-hidden`；铃铛 16 px 时徽标 14 px 顶右露出（beui 默认 18 px 是给 24 px 图标的）。基础件 `beui/digit-swap`（逐位滚动）供 DonutChart 中心与铃铛徽标复用 |
+| 微交互（`beui/copy-button` `status-icon` `refresh-button` `notification-bell` `send-button`） | 移植自 beui.dev/micro-interactions；只接「完成」反馈，不接每个点击；触屏门控用 `useHoverCapable` | CopyButton：Default · Copied（✓ 描边 1.6 s）；StatusIcon：`syncing / success / error`；RefreshButton：Default · Busy（必填的受控 `busy`，wind-up → 旋转 → 完成 ✓；✓ 期间可再次点击立即重转）；NotificationBell：受控 `count`，数量上升时摆动 + 徽标 pop；SendButton：受控 `state` `idle / sending / sent`（纸飞机飞出 → 三点 → ✓ 回场） | 接入点：TopBar 刷新与铃铛、侧栏与本地用量卡刷新、集成页复制与发送测试（含微信渠道）、Agent 配置页重新读取与连通性状态；颜色只用项目 token（`success / online-text / warning / danger`）；按压与图标交换的弹簧取自 `lib/ease.ts`（`PRESS_SPRING` / `SWAP_SPRING`），某个手势独有的弹簧就近声明；全部读 `useReducedMotion`；图标按钮的 accessible name 由接入点的 `aria-label` 提供，`StatusIcon` 在 `decorative` 时 `aria-hidden`；铃铛 16 px 时徽标 14 px 顶右露出（beui 默认 18 px 是给 24 px 图标的）。基础件 `beui/digit-swap`（逐位滚动）供 DonutChart 中心与铃铛徽标复用 |
 | 界面音效（`lib/sound`） | 移植自 beui.dev/sounds 的 Web Audio 合成引擎（`engine.ts` + `audio-context.ts`），四个配方：`copySound` / `refreshSound` / `successSound` / `notifySound` | Off（默认，`settings.uiSounds=false`）· On | 只接四个「完成」事件：复制成功（CopyButton）、刷新完成（RefreshButton 的 ✓）、测试推送成功（SendButton 的 sent）、新告警到达（AlertIsland 的一批）；不接点击、切换、导航。开关在设置页「外观」区，关着时 `getAudioContext()` 返回 null、不创建 AudioContext；三个按钮的 `onClick` 在手势内先 `getAudioContext()` 解锁再异步播放。设置项默认关、备份导入保留本机值（与 `desktopIsland` 同类，是设备偏好不是账号数据） |
 | ProviderLogo | lobehub slug / 内联 SVG / 字母兜底 | Default · 加载失败（字母兜底） | `rounded-md` 槽；`logoDarkInvert` 处理白底白 logo |
 | CardWatermark | — | Default（纯装饰） | 拉伸卡片的空白填充：品牌单色字形 6% 前景色水印，`-z-10` 在正文之下；卡片需 `z-0`，见 §1.1 |
@@ -209,7 +209,7 @@ style 里（CSS 改不动，尺寸只能靠 `size` 参数给），两者都需�
 
 | 要做的事 | 用哪个 | 本仓库对应 |
 |---|---|---|
-| 悬停补充解释 | Tooltip | `common/Tooltip`（纯 CSS）、`beui/tooltip`（motion） |
+| 悬停补充解释 | Tooltip | `common/Tooltip`（唯一实现）：默认是纯 CSS 气泡（无 JS 计时，首帧 150ms 淡入）；`floating` 把气泡 portal 到 `body`，指针或键盘焦点停留 120ms 后显示（刚关闭的 300ms 内下一个立即显示）、150ms 自触发器一侧淡入，可放多行内容（概览 KPI 的余额明细、套餐页被截断的名称、侧栏折叠后的导航标签） |
 | 几秒消失的操作结果 | Toast 轻提示 | 没有全局 Toast：结果用就地状态文字（`role=status`，如设置页清除快照后的「已清除账户配额快照」停留 4 秒）；行消失、状态翻转本身就是结果时不再提示 |
 | 常驻提醒 | Alert 警告条 | 卡片内的常驻文字（`text-danger` / `text-warning`），不用弹层 |
 | 就地确认一个小操作 | Popconfirm | `beui/popconfirm` |
@@ -227,17 +227,18 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
 
 ## 7. Motion 语言
 
-- 缓动权威：`src/lib/ease.ts`（`EASE_OUT` / `EASE_IN_OUT`）。组件只从 `@/lib/ease` 引用曲线，不重复定义。
-- 曲线：`EASE_OUT [0.16,1,0.3,1]`（进入/面板类），`EASE_IN_OUT [0.45,0,0.55,1]`（Loader 节奏）。
-- 弹簧：就近声明在拥有该手势的组件里，不进 `ease.ts`。Drawer 进入 `220/26/0.9`（延迟 80ms，backdrop 先 250ms 淡入）、退出 `260/30`（`drawer.tsx:32,34`），面板以点击行的竖直中心为 `transform-origin`（`originY`，由页面把行元素传到 Shell 换算）并叠 `scaleY 0.92→1`，关闭时缩回该行；Switch 的滑块与 Tooltip 各自持有自己的弹簧；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生；趋势页两组分段控件（`TrendsPage.tsx` 的 `SegmentedPill`）的选中胶囊是共享 `layoutId` 的色块，以同一组 `360/27/0.9` 在选项间滑动（只做 FLIP，不做侧栏那种速度拉伸）。
+- 缓动权威：`src/lib/ease.ts`（`EASE_OUT` / `EASE_IN_OUT` / `EASE_IN`），另有跨组件共用的 `PRESS_SPRING`、`SWAP_SPRING` 与减弱动态效果下的 `REDUCED_FADE`。组件只从 `@/lib/ease` 引用这些曲线与共用弹簧，不重复定义；只属于某一个手势的曲线与弹簧（如 `status-icon` 的 `COAST_EASE` 与 `CLOSE`、抽屉的进出弹簧）就近声明并写明理由。
+- 曲线：`EASE_OUT [0.16,1,0.3,1]`（进入/面板类），`EASE_IN_OUT [0.45,0,0.55,1]`（Loader 节奏），`EASE_IN [0.4,0,1,1]`（只用于需要先稳住再消失的退场淡出，如灵动岛收起时的文字——不用于入场，也不用于起转）。
+- 弹簧：Drawer 进入 `420/35/0.9`（点击即动、无延迟，约 300ms 停稳；backdrop 200ms 淡入）、退出 `500/40/0.9`（`drawer.tsx` 的 `PANEL_SPRING` / `EXIT_SPRING`），面板以点击行的竖直中心为 `transform-origin`（`originY`，由页面把行元素传到 Shell 换算）并叠 `scaleY 0.92→1`，关闭时缩回该行；Switch 的滑块持有自己的弹簧；下拉（`beui/select.tsx`）的面板高度是 `duration 0.22 / bounce 0` 的弹簧、关闭 160ms，间距与圆角不超过 200ms，只有箭头带回弹（`0.25 / 0.15`），选项按 20ms 交错；Sidebar 导航高亮的滑动 `360/27/0.9`（`Sidebar.tsx` 的 `NAV_GLIDE`），拉伸由同一运动的velocity 派生；趋势页两组分段控件（`TrendsPage.tsx` 的 `SegmentedPill`）的选中胶囊是共享 `layoutId` 的色块，以同一组 `360/27/0.9` 在选项间滑动（只做 FLIP，不做侧栏那种速度拉伸）。
+- 按钮按压反馈：普通 `<button>` 按住时以 `@keyframes` 在 120ms `EASE_OUT` 内缩到 0.97，松开即回位（不用 `transition`，所以按钮自己的颜色过渡与悬停淡入照常播放）。规则在 `src/index.css`：按 `role` 与 `aria-haspopup` 排除扮演其它控件的按钮（开关、下拉选项、菜单项、标签页、下拉与弹层的触发器），标题栏三键（原生标题栏只用颜色回应按压）与抽屉遮罩（满屏元素缩放会露出边缘）用 `data-no-press` 退出；基于 `motion` 的四个图标按钮（`whileTap`）也带 `data-no-press`，保留自己的弹簧。减弱动态效果下不缩放。
 - 铁律：所有动效读 `useReducedMotion()`，降级为透明度脉冲或静止；`src/index.css` 另有全站 `prefers-reduced-motion` 兜底（transition/animation 时长压到 0.01ms），覆盖不经过 motion 的 CSS 过渡（侧栏宽度、内容区内边距、进度条 width、启动画面的揭开交叉淡入等）；骨架屏与 spinner 不在同一区块混用；
   状态切换预留空间防布局跳动。根级 `MotionConfig reducedMotion="user"`（`main.tsx`）是兜底线：系统开启减弱动态
   效果时所有 motion 的位移、缩放与 layout 动画直接落位，透明度动画保留；组件自己的降级仍更细（抽屉改为 200ms 淡入、
   菜单去掉 scaleY 与交错、页面切换去掉位移）。
-- 页面切换（`App.tsx` 的 `PageLayer`）：旧页只淡出（120ms，不位移——滚动偏移跨页保留，位移会把滚动容器
-  的中部露出来），新页 opacity 0→1 并自侧栏侧 `x: -12px→0` 滑入（220ms `EASE_OUT`，无延迟）；两者**重叠**，
-  commit 本身等下一页块就绪（`startTransition`），所以旧页不会淡到空白。减弱动态效果时去掉位移、改为 150ms
-  淡入淡出。不用 View Transitions API：它截取整个视口，会把侧栏胶囊的实时滑动冻在快照后面。
+- 页面切换（`App.tsx` 的 `PageLayer`）：纯淡入淡出、不位移（滚动偏移跨页保留，位移会把滚动容器
+  的中部露出来；整页平移在大面积上放大迟滞感）——旧页停留 80ms 淡出，新页 opacity 0→1 用 140ms
+  `EASE_OUT`、无延迟；减弱动态效果时各 120ms。commit 本身等下一页块就绪（`startTransition`），
+  所以旧页不会淡到空白。不用 View Transitions API：它截取整个视口，会把侧栏胶囊的实时滑动冻在快照后面。
 - 页面层是**两个固定槽位**，不是 `AnimatePresence`：新页进空闲槽，被替换的页留在自己的槽里淡出（同一 DOM
   节点与 key，实例不重建；退场副本带 `pointer-events: none` + `inert` + `aria-hidden`），新导航到来时直接丢掉
   还在淡出的旧副本。实测（5 次连点、间隔 100ms）：`popLayout` 会让 5 个页面包装器同时存活、退场全部拖到停止
@@ -250,10 +251,12 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
   的色块随指针或键盘焦点在条目间滑动（spring `visualDuration 0.2 / bounce 0.1`），条目按钮 `isolate` 让高亮压在文字之下。
   减弱动态效果：面板与条目只做 150ms 淡入淡出，无 scaleY 与位移。刻意不用 Popover（goo 光晕）。
   注意：dev 的 StrictMode 下 `layoutId` 不做 FLIP、直接跳位，生产构建正常——验收以构建产物为准。
-- 弹窗自触发控件生长（`beui/confirm-dialog.tsx`、标题栏关闭框）：传入触发元素 `originRef` 时，面板挂载后先量自身与
-  控件矩形，由 `use-grow-from.ts` 以 translate + scale 从控件位置展开到居中位置（180ms `EASE_OUT`，正文在 90ms 后淡入），
-  关闭时缩回控件；`motion` 面板此时只管 opacity，transform 归 hook，两者不混用。没传触发元素、或减弱动态效果时，保持
-  居中 `scale 0.96 + y 8` / 纯淡入淡出。
+- 弹窗自触发控件生长（`beui/confirm-dialog.tsx`，标题栏的「托盘或退出」关闭框也由它渲染：`actions` 放三个
+  选择、`children` 放「不再询问」）：传入触发元素 `originRef` 时，面板挂载后先量自身与控件矩形，由
+  `use-grow-from.ts` 以 translate + scale 从控件位置展开到居中位置，关闭时缩回控件；`motion` 面板此时只管
+  opacity，transform 归 hook，两者不混用。默认生长是 180ms `EASE_OUT`、正文 90ms 后淡入；关闭框传
+  `growTransition`（弹簧 `240/26/0.9`，约 260ms）、正文 120ms 后淡入，遮罩与面板淡入都是 200ms。没传触发元素、
+  或减弱动态效果时，保持居中 `scale 0.96 + y 8` / 纯淡入淡出（`REDUCED_FADE`）。
 - 列表重排（账户管理的账号行，`AccountsPage.tsx`）：行的 React key 用条目自身字段的哈希（条目没有 id；用 index 做
   key 时删中间行会让 React 复用该节点改内容、卸载最后一行，根本没有位移可动）。删除时被删行 `AnimatePresence
   mode="popLayout"` 淡出 150ms 并脱离文档流，其余行以 `layout="position"`（spring 0.22，无回弹，与 SortableGrid 一致）
@@ -315,6 +318,8 @@ Accessibility 五条（组件评审 + 实现后各走查一次）：焦点可见
   以外的多个模型），`distinctSlots()` 只把累计排名靠后的模型换到集合内没人用的槽位，图上的曲线因此互不同色；
   超过 8 个模型时撞色不可避免。Overview 的 donut 分类色板
   （`src/lib/overview.ts` 的 `DIST_COLORS`）按同一序位消费这组令牌；折叠的「其他」切片用 `subtle`。
-- **动效实现**：统一用 `motion/react`；自建组件在 `src/components/beui/`。缓动只从
-  `@/lib/ease` 取（`EASE_OUT` / `EASE_IN_OUT`），弹簧写在使用它的手势组件里；所有动效必须读
-  `useReducedMotion()` 并降级为透明度脉冲或静止。
+- **动效实现**：统一用 `motion/react`；自建组件在 `src/components/beui/`。缓动与跨组件共用的弹簧、淡入只从
+  `@/lib/ease` 取（`EASE_OUT` / `EASE_IN_OUT` / `EASE_IN`、`PRESS_SPRING` / `SWAP_SPRING`、`REDUCED_FADE`），
+  只属于某一个手势的弹簧写在那个组件里；纯 CSS 的淡入淡出（如 Tooltip 的 CSS 气泡）用
+  `@starting-style` 配合离散的 `display` 过渡，时长与 §7 的曲线一致；所有动效必须读 `useReducedMotion()`
+  并降级为透明度脉冲或静止。

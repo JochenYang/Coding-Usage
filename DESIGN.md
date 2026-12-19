@@ -144,14 +144,16 @@ motion:
     delay: 90ms
     timingFunction: cubic-bezier(0.16, 1, 0.3, 1)
   page-enter:
-    duration: 220ms
-    delay: 60ms
+    duration: 140ms
     timingFunction: cubic-bezier(0.16, 1, 0.3, 1)
   page-exit:
-    duration: 120ms
+    duration: 80ms
     timingFunction: cubic-bezier(0.16, 1, 0.3, 1)
   backdrop-in:
-    duration: 250ms
+    duration: 200ms
+    timingFunction: cubic-bezier(0.16, 1, 0.3, 1)
+  press:
+    duration: 120ms
     timingFunction: cubic-bezier(0.16, 1, 0.3, 1)
   reduced-fade:
     duration: 150ms
@@ -438,15 +440,16 @@ Source of truth 仍是源码：token 在 `src/index.css` 的 `@theme` 块，组�
 
 ## Motion & Micro-interaction
 
-缓动只有两条曲线，来自 `src/lib/ease.ts`，组件不得自行定义：`EASE_OUT` `cubic-bezier(0.16, 1, 0.3, 1)`（进入、面板类）与 `EASE_IN_OUT` `cubic-bezier(0.45, 0, 0.55, 1)`（加载器节奏）。上面的 `motion` token 是时长与延迟的基准档：淡出 120ms、基础淡入 150ms、控件生长 180ms（正文 90ms 后跟进）、页面进入 220ms（延迟 60ms）、遮罩 250ms。桌面端时长取移动端的三分之二；键盘触发再缩短。
+缓动来自 `src/lib/ease.ts`，组件不得自行定义：`EASE_OUT` `cubic-bezier(0.16, 1, 0.3, 1)`（进入、面板类）、`EASE_IN_OUT` `cubic-bezier(0.45, 0, 0.55, 1)`（加载器节奏）与 `EASE_IN` `cubic-bezier(0.4, 0, 1, 1)`（只用于需要先稳住再消失的退场淡出，不用于入场）。上面的 `motion` token 是时长与延迟的基准档：淡出 120ms、基础淡入 150ms、控件生长 180ms（正文 90ms 后跟进）、页面进入 140ms（不位移、无延迟）、页面退出 80ms、遮罩 200ms。桌面端时长取移动端的三分之二；键盘触发再缩短。
 
-弹簧不进 token，就近声明在使用它的手势组件里：侧栏导航胶囊 `stiffness 360 / damping 27 / mass 0.9`，带速度拉伸（果冻质感）；趋势页分段胶囊复用同一组参数只做 FLIP；抽屉进入 `220 / 26 / 0.9`（延迟 80ms）、退出 `260 / 30`，面板以点击行的竖直中心为 transform-origin 并叠 `scaleY 0.92→1`；菜单高亮 `visualDuration 0.2 / bounce 0.1`；列表重排 `0.22` 无回弹。
+跨组件共用的弹簧也在 `ease.ts`：按压反馈 `PRESS_SPRING`（500 / 30 / 0.6）、图标交换 `SWAP_SPRING`（460 / 30 / 0.55）。其余弹簧不进 token，就近声明在使用它的手势组件里：侧栏导航胶囊 `stiffness 360 / damping 27 / mass 0.9`，带速度拉伸（果冻质感）；趋势页分段胶囊复用同一组参数只做 FLIP；抽屉进入 `420 / 35 / 0.9`（点击即动，约 300ms 停稳）、退出 `500 / 40 / 0.9`，面板以点击行的竖直中心为 transform-origin 并叠 `scaleY 0.92→1`；下拉面板高度 `duration 0.22 / bounce 0`，只有箭头带 `0.25 / 0.15` 的回弹；菜单高亮 `visualDuration 0.2 / bounce 0.1`；列表重排 `0.22` 无回弹。
 
 规则：
 - 运动只用 `transform` 与 `opacity`；不给 `width` / `height` / `top` / `margin` 做动画。
+- 按钮按压反馈：普通 `<button>` 按住时以 `@keyframes` 在 120ms 内缩到 0.97、松开即回（`motion.press`）；扮演其它控件的按钮（带 `role` 或 `aria-haspopup`）、标题栏三键、抽屉遮罩与带 `whileTap` 的 motion 图标按钮（`data-no-press`）不加。
 - 退出中或运动中的元素层级高于相邻元素，落位后恢复。
 - 被拖拽或拖动的卡片跟手缩小到 0.82，松手继承速度。
-- 页面切换：旧页只淡出不位移（滚动偏移跨页保留），新页自侧栏一侧 `x: -12px → 0` 滑入；**不用 View Transitions API**，它会截取整个视口、把侧栏胶囊的实时滑动冻在快照后面。
+- 页面切换：纯淡入淡出、不位移（滚动偏移跨页保留）——旧页 80ms 淡出，新页 140ms 淡入；**不用 View Transitions API**，它会截取整个视口、把侧栏胶囊的实时滑动冻在快照后面。
 - 所有动效读 `useReducedMotion()`；根级 `MotionConfig reducedMotion="user"` 是兜底线——系统减弱动态效果时位移、缩放、layout 动画直接落位，只保留 150ms 淡入淡出。
 - 微交互（复制 / 刷新 / 发送 / 通知铃）只接「完成」反馈，不接每次点击；界面音效默认关闭，同样只接四个完成事件。
 
@@ -468,7 +471,7 @@ Source of truth 仍是源码：token 在 `src/index.css` 的 `@theme` 块，组�
 - **卡片** → `@src/components/common/StatCard.tsx`、`@src/components/common/CardWatermark.tsx` — `card`, `stat-card`, `card-watermark`
 - **徽章与进度** → `@src/components/common/Badge.tsx`、`@src/components/common/ProgressBar.tsx` — `badge`, `badge-success`, `badge-warning`, `badge-danger`, `progress-track`, `progress-fill`
 - **表单** → `@src/components/beui/select.tsx`、`@src/components/beui/switch.tsx` — `input`, `input-focus`, `select-trigger`, `select-panel`, `switch`
-- **浮层** → `@src/components/beui/popover.tsx`、`@src/components/beui/popconfirm.tsx`、`@src/components/beui/confirm-dialog.tsx`、`@src/components/beui/drawer.tsx`、`@src/components/beui/tooltip.tsx` — `popover-panel`, `dialog-panel`, `drawer-panel`, `tooltip`
+- **浮层** → `@src/components/beui/popover.tsx`、`@src/components/beui/popconfirm.tsx`、`@src/components/beui/confirm-dialog.tsx`、`@src/components/beui/drawer.tsx`、`@src/components/common/Tooltip.tsx` — `popover-panel`, `dialog-panel`, `drawer-panel`, `tooltip`
 - **导航** → `@src/components/layout/Sidebar.tsx`、`@src/components/layout/TopBar.tsx`、`@src/pages/TrendsPage.tsx` — `sidebar-rail`, `topbar`, `segmented-control`, `segmented-pill`
 - **图表** → `@src/components/charts/LineChart.tsx`、`@src/components/charts/DonutChart.tsx`、`@src/components/charts/MultiSeriesChart.tsx`、`@src/components/charts/StackedBarLineChart.tsx` — 自研 SVG，系列色用 `chart-1..8`，堆叠柱用 `stack-*`
 - **反馈与状态** → `@src/components/common/EmptyState.tsx`、`@src/components/beui/loader.tsx`、`@src/components/beui/status-icon.tsx` — `empty-state`, `loader`, `status-icon`
