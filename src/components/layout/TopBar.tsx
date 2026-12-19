@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { EASE_OUT } from '@/lib/ease'
-import { growExit, useGrowFrom } from '@/components/beui/use-grow-from'
+import { ConfirmDialog } from '@/components/beui/confirm-dialog'
+import { EASE_OUT, PRESS_SPRING } from '@/lib/ease'
 import { Copy, Minus, Monitor, Moon, Settings, Square, Sun, X } from 'lucide-react'
 import { useTheme, type ThemeMode } from '../ThemeProvider'
 import { useThemeTransition } from '@/lib/hooks/use-theme-transition'
-import { claimDismissScope, isTopDismissScope } from '@/lib/hooks/use-dismiss'
-import { useFocusTrap } from '@/lib/hooks/use-focus-trap'
-import { ExitingInert, ExitingProvider } from '@/components/beui/exiting-inert'
 import { LocaleSwitcher } from '../LocaleSwitcher'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../beui/select'
 import { Switch } from '../beui/switch'
@@ -48,13 +45,22 @@ const HIDE_FALLBACK_MS = 600
 /** Windows-style caption button: full header height, edge-to-edge hover fill */
 const CAPTION_BTN = 'flex h-full w-12 items-center justify-center text-muted-foreground transition-colors'
 
+/**
+ * The dialog grows out of the caption X on a near-critical spring: a fixed
+ * 180 ms linear ease read as a snap across a 26rem panel.
+ */
+const CLOSE_GROW_SPRING = { type: 'spring', stiffness: 240, damping: 26, mass: 0.9 } as const
+
+// The update dot arrives the way the bell's unread badge does: it grows out of the corner it sits in.
+const BADGE_FADE = { duration: 0.12, ease: EASE_OUT } as const
+
 export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   const t = useT()
   const reduceMotion = useReducedMotion()
   const { theme, setTheme } = useTheme()
   // Theme switches repaint through a view transition; the button that starts it
   // sits in this bar's right cluster, so the reveal opens from that corner.
-  const { runTransition } = useThemeTransition({ variant: 'circle-blur', origin: 'top-right' })
+  const { runTransition } = useThemeTransition({ origin: 'top-right' })
   const [maximized, setMaximized] = useState(false)
   const {
     settings,
@@ -73,33 +79,8 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
   // Set when "to tray" was chosen while the dialog was up: the window hides
   // only after the exit fade has run (see hideWindowAfterExit).
   const hideAfterExit = useRef(false)
-  // The dialog grows out of the caption X and shrinks back onto it; a spring
-  // gives the large panel's expansion physical weight rather than snapping linearly.
+  // The dialog grows out of the caption X and shrinks back onto it.
   const closeBtnRef = useRef<HTMLButtonElement>(null)
-  const { panelRef: closePanelRef, from: closeFrom } = useGrowFrom(
-    closeOpen,
-    closeBtnRef,
-    reduceMotion,
-    { type: 'spring', stiffness: 240, damping: 26, mass: 0.9 },
-  )
-  useFocusTrap(closePanelRef, closeOpen)
-  // Escape on window with the layer claimed: the panel's own keydown missed
-  // the press whenever focus sat outside it, and an overlay above this dialog
-  // (there is none today, but the select in the top bar is a scope too) must
-  // take its own Escape first.
-  useEffect(() => {
-    if (!closeOpen) return
-    const inside = (target: Element) => Boolean(closePanelRef.current?.contains(target))
-    const release = claimDismissScope(inside)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && isTopDismissScope(inside)) setCloseOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      release()
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [closeOpen, closePanelRef])
   // Update badge on the settings gear: an available/downloading/downloaded
   // release stays visible on every page (the toast alone is dismissible and
   // only fires after a full download)
@@ -310,23 +291,33 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
             className={cn(GHOST_BTN, 'relative')}
           >
             <Settings className="h-4 w-4" />
-            {updateBadge && (
-              <span
-                aria-hidden
-                className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-accent"
-              />
-            )}
+            <AnimatePresence initial={false}>
+              {updateBadge && (
+                <motion.span
+                  key="update-dot"
+                  aria-hidden
+                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ scale: PRESS_SPRING, opacity: BADGE_FADE }}
+                  className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-accent"
+                />
+              )}
+            </AnimatePresence>
           </button>
         </Tooltip>
       </div>
 
       {/* Custom caption buttons (browser path: no desktop bridge, so they hide;
-          in Electron they draw their own hover states and intercept close) */}
+          in Electron they draw their own hover states and intercept close).
+          `data-no-press` opts them out of the global button press feedback:
+          a native title bar answers a press with colour only. */}
       {window.desktopBridge && !isMac && (
         <div className="-mr-px flex h-full items-stretch [app-region:no-drag]">
           <Tooltip text={t.header.windowMinimize} side="bottom" className="flex h-full">
             <button
               type="button"
+              data-no-press
               onClick={() => void window.desktopBridge?.minimizeWindow()}
               aria-label={t.header.windowMinimize}
               className={cn(CAPTION_BTN, 'hover:bg-muted hover:text-foreground')}
@@ -337,6 +328,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
           <Tooltip text={t.header.windowMaximize} side="bottom" className="flex h-full">
             <button
               type="button"
+              data-no-press
               onClick={() => void window.desktopBridge?.toggleMaximizeWindow()}
               aria-label={t.header.windowMaximize}
               className={cn(CAPTION_BTN, 'hover:bg-muted hover:text-foreground')}
@@ -348,6 +340,7 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
             <button
               ref={closeBtnRef}
               type="button"
+              data-no-press
               onClick={requestClose}
               aria-label={t.header.windowClose}
               className={cn(CAPTION_BTN, 'hover:bg-danger hover:text-white')}
@@ -359,94 +352,60 @@ export function TopBar({ onNavigate }: { onNavigate: (v: View) => void }) {
       )}
       </header>
 
-      {/* Tray-or-quit confirmation: matches the app theme instead of a native
-          message box; Escape cancels, "don't ask again" holds for this run */}
-      <ExitingProvider exiting={!closeOpen}>
-      <AnimatePresence onExitComplete={hideWindowAfterExit}>
-        {closeOpen && (
-          <motion.div
-            className="fixed inset-0 z-[999] flex items-center justify-center bg-black/40 backdrop-blur-[2px] [app-region:no-drag]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
-            // Backdrop click cancels; Escape is handled on window above
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setCloseOpen(false)
-            }}
-          >
-            <motion.div
-              ref={closePanelRef}
-              role="dialog"
-              aria-modal="true"
-              className="w-[26rem] rounded-2xl border border-border bg-card p-5 shadow-xl"
-              // Transform belongs to useGrowFrom (grows from the X); only opacity here
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={growExit(closeFrom, reduceMotion, 0.18)}
-              transition={{ duration: reduceMotion ? 0.15 : 0.2, ease: EASE_OUT }}
+      {/* Tray-or-quit confirmation: the shared confirm dialog carrying this
+          run's three choices. Escape cancels; "don't ask again" holds for the
+          current app run. */}
+      <ConfirmDialog
+        open={closeOpen}
+        title={t.header.closeDialog.title}
+        description={t.header.closeDialog.detail}
+        originRef={closeBtnRef}
+        growTransition={CLOSE_GROW_SPRING}
+        onExitComplete={hideWindowAfterExit}
+        onCancel={() => setCloseOpen(false)}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => setCloseOpen(false)}
+              className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
-              {/* Body joins once the panel has mostly unfolded */}
-              <motion.div
-                initial={reduceMotion ? false : { opacity: 0 }}
-                animate={{ opacity: 1, transition: { delay: reduceMotion ? 0 : 0.12, duration: 0.12 } }}
-              >
-              {/* The leaving copy keeps the props it was frozen with, so the
-                  content goes inert through the provider above: a second press
-                  must not quit the app while the dialog is on its way out. */}
-              <ExitingInert>
-              <h3 className="text-sm font-semibold text-foreground">
-                {t.header.closeDialog.title}
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {t.header.closeDialog.detail}
-              </p>
-              <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={dontAskAgain}
-                  onChange={(e) => setDontAskAgain(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-accent"
-                />
-                {t.header.closeDialog.dontAsk}
-              </label>
-              <div className="mt-5 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCloseOpen(false)}
-                  className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  {t.common.cancel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    rememberedClose = dontAskAgain ? 'quit' : null
-                    runCloseChoice('quit')
-                  }}
-                  className="rounded-lg border border-danger/40 px-3 py-1.5 text-xs text-danger transition-colors hover:bg-danger/10"
-                >
-                  {t.header.closeDialog.quit}
-                </button>
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => {
-                    rememberedClose = dontAskAgain ? 'tray' : null
-                    runCloseChoice('tray')
-                  }}
-                  className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-strong"
-                >
-                  {t.header.closeDialog.toTray}
-                </button>
-              </div>
-              </ExitingInert>
-              </motion.div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      </ExitingProvider>
+              {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                rememberedClose = dontAskAgain ? 'quit' : null
+                runCloseChoice('quit')
+              }}
+              className="rounded-lg border border-danger/40 px-3 py-1.5 text-xs text-danger transition-colors hover:bg-danger/10"
+            >
+              {t.header.closeDialog.quit}
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => {
+                rememberedClose = dontAskAgain ? 'tray' : null
+                runCloseChoice('tray')
+              }}
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent-strong"
+            >
+              {t.header.closeDialog.toTray}
+            </button>
+          </>
+        }
+      >
+        <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={dontAskAgain}
+            onChange={(e) => setDontAskAgain(e.target.checked)}
+            className="h-3.5 w-3.5 accent-accent"
+          />
+          {t.header.closeDialog.dontAsk}
+        </label>
+      </ConfirmDialog>
     </>
   )
 }
