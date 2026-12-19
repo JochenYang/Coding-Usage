@@ -6,9 +6,10 @@ import {
   useReducedMotion,
 } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { EASE_IN_OUT, EASE_OUT } from '@/lib/ease'
+import { EASE_IN_OUT, EASE_OUT, PRESS_SPRING, SWAP_SPRING } from '@/lib/ease'
 import { cn } from '@/lib/cn'
 import { getAudioContext, successSound } from '@/lib/sound'
+import { CheckStroke } from './check-stroke'
 
 export type SendButtonState = 'idle' | 'sending' | 'sent'
 
@@ -19,8 +20,6 @@ type Phase = SendButtonState
 // (the visible label crossfades with the phase instead), the sent chime goes
 // through `lib/sound` (gated by the app-wide switch) instead of beui's
 // SoundProvider, and the pill is retokenised for this app's secondary test action.
-const SPRING_PRESS = { type: 'spring', stiffness: 500, damping: 30, mass: 0.6 } as const
-const SPRING_SWAP = { type: 'spring', stiffness: 460, damping: 30, mass: 0.55 } as const
 
 // Sending shows at least this long, so the flight always reads.
 const SENDING_MS = 1000
@@ -28,7 +27,8 @@ const SENT_MS = 1800
 
 const EXIT = { duration: 0.14, ease: EASE_OUT } as const
 const FADE = { duration: 0.16, ease: EASE_OUT } as const
-const DRAW = { duration: 0.28, ease: EASE_OUT, delay: 0.08 } as const
+// The check's stroke draws a beat after it starts to appear.
+const DRAW_DELAY = 0.08
 // A short wind-up back and down, then away. The second half accelerates, so it
 // uses the built-in easeIn rather than the entrance curve.
 const LAUNCH: Transition = {
@@ -153,7 +153,6 @@ export function SendButton({
     sendingTimer.current = setTimeout(() => setPhase('sent'), wait)
   }
 
-  const instant = { duration: 0 }
   const fadeOnly = {
     initial: { opacity: 0 },
     animate: { opacity: 1 },
@@ -164,10 +163,12 @@ export function SendButton({
   return (
     <motion.button
       type="button"
+      // Press feedback is this button's own `whileTap` spring; the global CSS press rule would fight it.
+      data-no-press
       aria-busy={phase === 'sending' || undefined}
       aria-disabled={phase !== 'idle' || undefined}
       whileTap={reduce || phase !== 'idle' ? undefined : { scale: 0.95 }}
-      transition={SPRING_PRESS}
+      transition={PRESS_SPRING}
       onClick={(event) => {
         onClick?.(event)
         if (event.defaultPrevented || phase !== 'idle') return
@@ -241,7 +242,7 @@ export function SendButton({
                       transition: LAUNCH,
                     }
               }
-              transition={reduce ? FADE : { ...SPRING_SWAP, opacity: FADE }}
+              transition={reduce ? FADE : { ...SWAP_SPRING, opacity: FADE }}
             >
               <path d="M21 3L10.5 13.5" />
               <path d="M21 3l-6.5 18-4-7.5L3 9.5 21 3z" />
@@ -278,14 +279,9 @@ export function SendButton({
               initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.5 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={reduce ? { opacity: 0, transition: EXIT } : { opacity: 0, scale: 0.6, transition: EXIT }}
-              transition={reduce ? FADE : { scale: SPRING_PRESS, opacity: FADE }}
+              transition={reduce ? FADE : { scale: PRESS_SPRING, opacity: FADE }}
             >
-              <motion.path
-                d="M4.5 12.5l5 5L19.5 7"
-                initial={{ pathLength: reduce ? 1 : 0 }}
-                animate={{ pathLength: 1 }}
-                transition={reduce ? instant : DRAW}
-              />
+              <CheckStroke delay={DRAW_DELAY} />
             </motion.svg>
           )}
         </AnimatePresence>

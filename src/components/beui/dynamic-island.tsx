@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { EASE_OUT } from '@/lib/ease'
+import { EASE_IN, EASE_OUT } from '@/lib/ease'
 import { cn } from '@/lib/cn'
 
 /**
@@ -37,10 +37,6 @@ const IslandContext = createContext<IslandContextValue | null>(null)
 // One glide out of the pill with a light overshoot. A heavier bounce reads as a
 // pop rather than a morph, and Apple's island settles with barely any rebound.
 const SHELL_SPRING = { type: 'spring', duration: 0.46, bounce: 0.22 } as const
-
-// Fade-out curve for the collapse: slow at the start holds the words for the
-// first frames, then drops them quickly instead of lingering half-visible.
-const EASE_IN = [0.4, 0, 1, 1] as const
 
 // The collapse uses the same physics, slightly faster and almost critically
 // damped: shrinking *and* fading at once, so it reads as the same gesture

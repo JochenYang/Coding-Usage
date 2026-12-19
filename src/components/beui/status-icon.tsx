@@ -7,7 +7,7 @@ import {
   useReducedMotion,
 } from 'motion/react'
 import { type ComponentProps, useEffect, useRef } from 'react'
-import { EASE_IN_OUT, EASE_OUT } from '@/lib/ease'
+import { EASE_IN_OUT, EASE_OUT, SWAP_SPRING } from '@/lib/ease'
 import { cn } from '@/lib/cn'
 
 export type StatusIconStatus = 'idle' | 'syncing' | 'success' | 'warning' | 'error'
@@ -27,9 +27,8 @@ export interface StatusIconProps extends Omit<ComponentProps<'span'>, 'children'
 }
 
 // Ported from beui.dev/micro-interactions/status-icon. Token mapping: success
-// uses this repo's `online`, warning/danger keep their semantic hues. Springs
-// that only this morph needs live here, not in `@/lib/ease`.
-const SPRING_SWAP = { type: 'spring', stiffness: 460, damping: 30, mass: 0.55 } as const
+// uses this repo's `online`, warning/danger keep their semantic hues. `CLOSE`
+// is the spring only this morph needs, so it stays here rather than in `@/lib/ease`.
 
 const COLOR: Record<StatusIconStatus, string> = {
   idle: 'text-muted-foreground/45',
@@ -62,7 +61,7 @@ const ARC_LONG = 0.62
 // Settling is one motion, not three steps: the ring closes as the arc slows,
 // the fill swells in while it finishes, and the mark draws as the fill lands.
 const CLOSE = { type: 'spring', duration: 0.5, bounce: 0 } as const
-const FILL = { ...SPRING_SWAP, delay: 0.1 } as const
+const FILL = { ...SWAP_SPRING, delay: 0.1 } as const
 const MARK_IN = { duration: 0.24, ease: EASE_OUT, delay: 0.18 } as const
 const OPEN = { duration: 0.3, ease: EASE_OUT } as const
 const OUT = { duration: 0.14, ease: EASE_OUT } as const

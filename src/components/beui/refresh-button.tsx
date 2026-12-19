@@ -8,9 +8,10 @@ import {
   useReducedMotion,
 } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { EASE_IN_OUT, EASE_OUT } from '@/lib/ease'
+import { EASE_IN_OUT, EASE_OUT, PRESS_SPRING } from '@/lib/ease'
 import { cn } from '@/lib/cn'
 import { getAudioContext, refreshSound } from '@/lib/sound'
+import { CheckStroke } from './check-stroke'
 
 type Phase = 'idle' | 'refreshing' | 'settling' | 'updated'
 
@@ -18,21 +19,19 @@ type Phase = 'idle' | 'refreshing' | 'settling' | 'updated'
 // refresh is icon-only, so the TextMorph label is dropped; the Tooltip and
 // aria-label stay at the call site. The completion chime goes through
 // `lib/sound` (gated by the app-wide switch; `sound={false}` on a second
-// button bound to the same busy flag) instead of beui's SoundProvider. Springs
-// stay local to this gesture (DESIGN_SYSTEM §7).
-const SPRING_PRESS = { type: 'spring', stiffness: 500, damping: 30, mass: 0.6 } as const
+// button bound to the same busy flag) instead of beui's SoundProvider.
 
-// Spins at least this long, so a quick refresh still reads as one.
-const REFRESHING_MS = 1100
+// How long the ✓ stays up after a refresh.
 const UPDATED_MS = 1600
 
 const EXIT = { duration: 0.14, ease: EASE_OUT } as const
 const FADE = { duration: 0.16, ease: EASE_OUT } as const
-const DRAW = { duration: 0.28, ease: EASE_OUT, delay: 0.06 } as const
+
 // A short pull back before it goes, like winding a cord.
 const WIND = { angle: -40, duration: 0.18 } as const
-// The first turn speeds up from rest. beui uses its own EASE_IN here; the
-// project keeps easing curves in one authority, so this one step is linear.
+// The first turn keeps one pace from the start. An accelerating curve would end it
+// at more than twice the speed of the loop below, a bigger drop at the hand-off
+// than this steady 800°/s against the loop's 600°/s.
 const SPIN_UP = { duration: 0.5, ease: 'linear' } as const
 const TURN_SECONDS = 0.6
 // The spin coasts to a stop and lands upright.
@@ -46,14 +45,14 @@ const BREATHE = {
 
 export interface RefreshButtonProps
   extends Omit<HTMLMotionProps<'button'>, 'children' | 'onChange'> {
-  /** Runs the refresh. Return a promise to keep spinning until it settles. */
+  /** Runs the refresh. The caller's `busy` flag, not this promise, decides how long the button spins. */
   onRefresh?: () => unknown
   /**
-   * Controlled busy state (the call site's own "refreshing" flag). When set,
-   * the button spins while true and settles when it falls; clicks still call
-   * `onRefresh`, but the phase is owned by the caller.
+   * The call site's own "refreshing" flag: the button spins while it is true
+   * and settles when it falls. Clicks still call `onRefresh`; the phase is
+   * owned by the caller.
    */
-  busy?: boolean
+  busy: boolean
   /** Size classes for the icon slot. Default: h-4 w-4 */
   iconClassName?: string
   /**
@@ -66,10 +65,10 @@ export interface RefreshButtonProps
 
 /**
  * A refresh that finishes cleanly. Pressing winds the arrows back, then they
- * spin up from rest; while it works the arrowhead tucks away and the arc
- * breathes like a spinner. On finish the spin coasts to land upright, the arc
- * closes and the arrowhead clicks back in, then a check takes over, with a
- * short chime when sounds are enabled.
+ * spin; while it works the arrowhead tucks away and the arc breathes like a
+ * spinner. On finish the spin coasts to land upright, the arc closes and the
+ * arrowhead clicks back in, then a check takes over, with a short chime when
+ * sounds are enabled.
  */
 export function RefreshButton({
   onRefresh,
@@ -82,25 +81,19 @@ export function RefreshButton({
   ...rest
 }: RefreshButtonProps) {
   const reduce = Boolean(useReducedMotion())
-  const controlled = busy !== undefined
   const [phase, setPhase] = useState<Phase>(busy ? 'refreshing' : 'idle')
   const rotate = useMotionValue(0)
   const spin = useRef<AnimationPlaybackControls | null>(null)
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const wasBusy = useRef(busy ?? false)
 
-  // Follow the caller's flag. A falling edge after a refresh coasts to rest
-  // instead of stopping dead; a rising edge starts the spin again.
+  // Follows the caller's flag. A rising edge starts the spin; a falling edge
+  // while it is spinning coasts to rest instead of stopping dead.
   useEffect(() => {
-    if (!controlled) return
-    const was = wasBusy.current
-    wasBusy.current = busy
     if (busy) {
       setPhase('refreshing')
       return
     }
-    if (was) setPhase((current) => (current === 'refreshing' ? 'settling' : current))
-  }, [busy, controlled])
+    setPhase((current) => (current === 'refreshing' ? 'settling' : current))
+  }, [busy])
 
   // Driven from the phase, so a parent re-render never restarts the spin.
   useEffect(() => {
@@ -153,53 +146,33 @@ export function RefreshButton({
     }
   }, [phase, reduce, rotate])
 
-  useEffect(() => () => clearTimeout(settleTimer.current), [])
-
-  const refresh = async () => {
-    if (controlled) {
-      // The caller's busy flag drives the animation; this await only keeps a
-      // rejected refresh from surfacing as an unhandled rejection.
-      try {
-        await onRefresh?.()
-      } catch {
-        // The caller owns the busy flag and any error surface.
-      }
-      return
-    }
-    setPhase('refreshing')
-    const started = Date.now()
-    try {
-      await onRefresh?.()
-    } catch {
-      // Land the icon upright; the spin stopped wherever the rejection left it.
-      rotate.set(0)
-      setPhase('idle')
-      return
-    }
-    const wait = Math.max(0, REFRESHING_MS - (Date.now() - started))
-    settleTimer.current = setTimeout(() => setPhase('settling'), wait)
-  }
-
   const working = phase === 'refreshing' && !reduce
-  const busyNow = Boolean(busy) || phase === 'refreshing' || phase === 'settling'
+  const busyNow = busy || phase === 'refreshing' || phase === 'settling'
 
   return (
     <motion.button
       type="button"
+      // Press feedback is this button's own `whileTap` spring; the global CSS press rule would fight it.
+      data-no-press
       aria-busy={busyNow || undefined}
       // Matches `disabled` exactly. The ✓ that lingers after a refresh
       // (`updated`) is a readout, not a lock: the button stays live so a
       // second click restarts at once instead of being swallowed.
       aria-disabled={busyNow || undefined}
       whileTap={reduce || busyNow ? undefined : { scale: 0.95 }}
-      transition={SPRING_PRESS}
+      transition={PRESS_SPRING}
       onClick={(event) => {
         onClick?.(event)
         if (event.defaultPrevented || busyNow) return
         // Create/resume the audio context inside the gesture, so the
         // completion sound is allowed to play (when enabled).
         getAudioContext()
-        void refresh()
+        // The caller's busy flag drives the animation. This only keeps a failed
+        // refresh — a rejection, or a throw before it even returns one — off the
+        // unhandled-rejection path; the error surface is the caller's.
+        void Promise.resolve()
+          .then(() => onRefresh?.())
+          .catch(() => {})
       }}
       disabled={disabled || busyNow}
       className={cn(
@@ -232,14 +205,9 @@ export function RefreshButton({
               initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.5 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={reduce ? { opacity: 0, transition: EXIT } : { opacity: 0, scale: 0.6, transition: EXIT }}
-              transition={reduce ? FADE : { scale: SPRING_PRESS, opacity: FADE }}
+              transition={reduce ? FADE : { scale: PRESS_SPRING, opacity: FADE }}
             >
-              <motion.path
-                d="M4.5 12.5l5 5L19.5 7"
-                initial={{ pathLength: reduce ? 1 : 0 }}
-                animate={{ pathLength: 1 }}
-                transition={reduce ? { duration: 0 } : DRAW}
-              />
+              <CheckStroke />
             </motion.svg>
           ) : (
             <motion.svg
@@ -256,7 +224,7 @@ export function RefreshButton({
               initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={reduce ? { opacity: 0, transition: EXIT } : { opacity: 0, scale: 0.6, transition: EXIT }}
-              transition={reduce ? FADE : { scale: SPRING_PRESS, opacity: FADE }}
+              transition={reduce ? FADE : { scale: PRESS_SPRING, opacity: FADE }}
             >
               <motion.path
                 d="M21 12a9 9 0 1 1-2.64-6.36L21 8"
@@ -277,7 +245,7 @@ export function RefreshButton({
                 transition={
                   working
                     ? { duration: 0.14, ease: EASE_OUT, delay: WIND.duration }
-                    : { scale: { ...SPRING_PRESS, delay: 0.3 }, opacity: { ...FADE, delay: 0.3 } }
+                    : { scale: { ...PRESS_SPRING, delay: 0.3 }, opacity: { ...FADE, delay: 0.3 } }
                 }
               />
             </motion.svg>

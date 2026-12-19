@@ -7,21 +7,17 @@ import {
 } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { copySound, getAudioContext } from '@/lib/sound'
-import { EASE_OUT } from '@/lib/ease'
+import { EASE_OUT, PRESS_SPRING, SWAP_SPRING } from '@/lib/ease'
 import { cn } from '@/lib/cn'
+import { CheckStroke } from './check-stroke'
 
-// Ported from beui.dev/micro-interactions/copy-button. Springs stay local to
-// this gesture (DESIGN_SYSTEM §7); the label variant is not needed here, so
-// the button is icon-only. The completion chime goes through `lib/sound`
-// (gated by the app-wide switch) instead of beui's SoundProvider.
-const SPRING_PRESS = { type: 'spring', stiffness: 500, damping: 30, mass: 0.6 } as const
-const SPRING_SWAP = { type: 'spring', stiffness: 460, damping: 30, mass: 0.55 } as const
+// Ported from beui.dev/micro-interactions/copy-button; the label variant is not
+// needed here, so the button is icon-only. The completion chime goes through
+// `lib/sound` (gated by the app-wide switch) instead of beui's SoundProvider.
 
 const EXIT = { duration: 0.12, ease: EASE_OUT } as const
 // Faces fade in fast so the swap never shows an empty slot.
 const FADE_IN = { duration: 0.12, ease: EASE_OUT } as const
-// The check's stroke draws a beat after it starts to appear.
-const DRAW = { duration: 0.28, ease: EASE_OUT, delay: 0.06 } as const
 
 // In from a little smaller and blurred, out the same way, so the change
 // reads as one gesture in both directions.
@@ -83,9 +79,11 @@ export function CopyButton({
     <>
       <motion.button
         type="button"
+        // Press feedback is this button's own `whileTap` spring; the global CSS press rule would fight it.
+        data-no-press
         aria-label={label}
         whileTap={reduce ? undefined : { scale: 0.95 }}
-        transition={SPRING_PRESS}
+        transition={PRESS_SPRING}
         onClick={async (event) => {
           onClick?.(event)
           if (event.defaultPrevented) return
@@ -124,7 +122,7 @@ export function CopyButton({
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ ...SPRING_SWAP, opacity: FADE_IN }}
+              transition={{ ...SWAP_SPRING, opacity: FADE_IN }}
               className="absolute inset-0 inline-flex items-center justify-center"
             >
               {copied ? (
@@ -138,12 +136,7 @@ export function CopyButton({
                   aria-hidden="true"
                   className="size-3"
                 >
-                  <motion.path
-                    d="M4.5 12.5l5 5L19.5 7"
-                    initial={{ pathLength: reduce ? 1 : 0 }}
-                    animate={{ pathLength: 1 }}
-                    transition={reduce ? { duration: 0 } : DRAW}
-                  />
+                  <CheckStroke />
                 </svg>
               ) : (
                 <Copy className="size-3" />

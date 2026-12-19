@@ -8,7 +8,7 @@ import {
 } from 'motion/react'
 import { forwardRef, useEffect, useState } from 'react'
 import { DigitSwap } from '@/components/beui/digit-swap'
-import { EASE_OUT } from '@/lib/ease'
+import { EASE_OUT, PRESS_SPRING } from '@/lib/ease'
 import { cn } from '@/lib/cn'
 
 export interface NotificationBellProps
@@ -25,8 +25,7 @@ export interface NotificationBellProps
 // lives in the TopBar: the caller owns the click (jump to alerts), the hover
 // preview and the "preview counts as read" write, so the bell only renders the
 // icon, the swing and the badge. Sound, click-to-clear and the nod are not used
-// here. Springs stay local to this gesture (DESIGN_SYSTEM §7).
-const SPRING_PRESS = { type: 'spring', stiffness: 500, damping: 30, mass: 0.6 } as const
+// here.
 
 // A bell's swing: wide at first, each pass a little smaller, settling at rest.
 const SWING = [0, 18, -14, 10, -6, 3, 0]
@@ -91,8 +90,10 @@ export const NotificationBell = forwardRef<HTMLButtonElement, NotificationBellPr
       <motion.button
         ref={ref}
         type="button"
-        whileTap={reduce ? undefined : { scale: 0.92 }}
-        transition={SPRING_PRESS}
+        // Press feedback is this button's own `whileTap` spring; the global CSS press rule would fight it.
+        data-no-press
+        whileTap={reduce ? undefined : { scale: 0.95 }}
+        transition={PRESS_SPRING}
         className={cn(
           'relative inline-flex items-center justify-center text-foreground transition-colors',
           'hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
@@ -146,14 +147,15 @@ export const NotificationBell = forwardRef<HTMLButtonElement, NotificationBellPr
               // cut for a 24 px icon and covered most of this one.
               className="absolute -top-1 -right-1.5 origin-bottom-left"
               // Pops out of the bell's shoulder, and shrinks back into it when read.
-              initial={reduce ? { opacity: 0 } : { scale: 0, x: -6, y: 6, opacity: 0 }}
+              // From 0.6, never 0: a badge that appears from nothing reads as a glitch.
+              initial={reduce ? { opacity: 0 } : { scale: 0.6, x: -6, y: 6, opacity: 0 }}
               animate={{ scale: 1, x: 0, y: 0, opacity: 1 }}
               exit={
                 reduce
                   ? { opacity: 0, transition: EXIT }
-                  : { scale: 0, x: -6, y: 6, opacity: 0, transition: EXIT }
+                  : { scale: 0.6, x: -6, y: 6, opacity: 0, transition: EXIT }
               }
-              transition={{ ...SPRING_PRESS, opacity: { duration: 0.12, ease: EASE_OUT } }}
+              transition={{ ...PRESS_SPRING, opacity: { duration: 0.12, ease: EASE_OUT } }}
             >
               <motion.span
                 animate={badge}
