@@ -446,7 +446,7 @@ Source of truth 仍是源码：token 在 `src/index.css` 的 `@theme` 块，组�
 
 规则：
 - 运动只用 `transform` 与 `opacity`；不给 `width` / `height` / `top` / `margin` 做动画。
-- 按钮按压反馈：普通 `<button>` 按住时以 `@keyframes` 在 120ms 内缩到 0.97、松开即回（`motion.press`）；扮演其它控件的按钮（带 `role` 或 `aria-haspopup`）、标题栏三键、抽屉遮罩与带 `whileTap` 的 motion 图标按钮（`data-no-press`）不加。
+- 按钮按压反馈：普通 `<button>` 按住时以 `@keyframes` 在 120ms 内缩到 0.97、松开即回（`motion.press`）；扮演其它控件的按钮（带 `role` 或 `aria-haspopup`）、标题栏三键、抽屉遮罩、整行按钮与带 `whileTap` 的 motion 图标按钮（`data-no-press`）不加缩放，整行按钮用 `active:bg-muted` 底色回应。
 - 退出中或运动中的元素层级高于相邻元素，落位后恢复。
 - 被拖拽或拖动的卡片跟手缩小到 0.82，松手继承速度。
 - 页面切换：纯淡入淡出、不位移（滚动偏移跨页保留）——旧页 80ms 淡出，新页 140ms 淡入；**不用 View Transitions API**，它会截取整个视口、把侧栏胶囊的实时滑动冻在快照后面。

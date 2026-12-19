@@ -94,10 +94,11 @@ export function ModelCompareChart({
             <li key={row.model}>
               <button
                 type="button"
+                data-no-press
                 aria-pressed={on}
                 onClick={() => onToggleModel(row.model)}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60',
+                  'flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60 active:bg-muted',
                   on ? undefined : 'opacity-40',
                 )}
               >

@@ -77,8 +77,9 @@ export function RecentActivity({ items, onEdit, onViewAll, className }: RecentAc
             <li key={item.key}>
               <button
                 type="button"
+                data-no-press
                 onClick={(e) => (item.editKey ? onEdit(item.editKey, e.currentTarget) : onViewAll())}
-                className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-muted active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
               >
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', DOT[item.level])} aria-hidden />
                 {/* Fixed-width column: every entry's text starts at the same x */}

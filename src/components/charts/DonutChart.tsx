@@ -278,6 +278,7 @@ export function DonutChart({
               <li key={s.key}>
                 <button
                   type="button"
+                  data-no-press
                   data-donut-legend
                   tabIndex={tabStop === s.key ? 0 : -1}
                   aria-label={`${s.label}: ${percent}% (${fmt(s.value)})`}
@@ -289,7 +290,7 @@ export function DonutChart({
                   className={cn(
                     'w-full rounded-lg px-2 py-1.5 text-left outline-none transition-colors duration-150',
                     'focus-visible:ring-2 focus-visible:ring-accent/60',
-                    focused ? 'bg-muted' : 'hover:bg-muted/60',
+                    focused ? 'bg-muted' : 'hover:bg-muted/60 active:bg-muted',
                   )}
                 >
                   <span className="flex items-center gap-2 text-xs">

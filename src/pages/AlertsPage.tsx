@@ -74,8 +74,9 @@ function AlertRow({ alert, now, onRead }: AlertRowProps) {
           never comes. */}
       <button
         type="button"
+        data-no-press
         onClick={() => onRead(alert.id)}
-        className="relative flex w-full items-center gap-3 py-3 pr-1 pl-4 text-left"
+        className="relative flex w-full items-center gap-3 py-3 pr-1 pl-4 text-left transition-colors active:bg-muted/50"
       >
         {!alert.read && (
           <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" />

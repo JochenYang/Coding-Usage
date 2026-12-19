@@ -155,6 +155,7 @@ export function ProviderCard({
       <button
         type="button"
         data-provider-card={provider.id}
+        data-no-press
         onClick={onToggle}
         aria-expanded={expanded}
         className="flex w-full items-center gap-3 px-4 py-3 text-left"
