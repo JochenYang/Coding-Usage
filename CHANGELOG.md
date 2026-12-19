@@ -10,6 +10,30 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.12.1] - 2026-12-19
+
+### 中文
+- 界面：下拉打开更快（约 205 ms 停稳，此前约 395 ms），关闭约 136 ms；回弹只留在箭头上
+- 界面：铃铛悬停预览停留约 150 ms 才出现，扫过不再弹出；指针移入面板保持打开、离开才关闭，键盘焦点同样
+- 界面：抽屉点击即动、约 295 ms 停稳（此前先等 80 ms、约 516 ms 才停稳），关闭更快；遮罩 200 ms 淡入
+- 界面：图表入场更快——环形图 0.4 s（此前 0.9 s），分模型曲线揭示 0.4 s（此前 0.7 s）
+- 界面：新增全局按钮按压反馈：普通按钮按住时缩到 97%、松开立即回位；标题栏三键、抽屉遮罩、开关/选项/菜单项/标签页/下拉与弹层触发器，以及自带弹簧的四个图标按钮不缩放；减弱动态效果时不缩放
+- 界面：Tooltip 合并为一种实现（侧栏折叠标签、工具栏与图标提示）；浮动提示延迟 120 ms 出现并带淡入淡出，纯 CSS 气泡也有淡入淡出
+- 界面：铃铛未读角标从 0.6 倍放大出现（此前从 0 出现）；设置齿轮上的更新红点以同样方式出现
+- 界面：标题栏关闭确认框改用通用确认对话框，去掉重复实现；减弱动态效果下保留淡入而非瞬切
+- 内部：页面切换与主题过渡只保留在用的效果（去掉未使用的三种主题变体），刷新按钮只保留受控路径；共享缓动与弹簧常量收拢，抽出勾勾描边组件
+
+### English
+- UI: the dropdown opens faster (settled in ~205 ms, down from ~395 ms) and closes in ~136 ms; bounce stays only on the chevron
+- UI: the bell's hover preview waits ~150 ms before showing so sweeping past no longer pops it; moving onto the panel keeps it open and leaving closes it, keyboard focus likewise
+- UI: the drawer moves as soon as it is clicked and settles in ~295 ms (previously delayed 80 ms and settled in ~516 ms); closing is quicker; the scrim fades in over 200 ms
+- UI: charts enter faster — the donut ring sweeps in over 0.4 s (was 0.9 s) and the per-model curve reveal takes 0.4 s (was 0.7 s)
+- UI: global button press feedback: plain buttons ease to 97% while held and snap back on release; the caption buttons, the drawer scrim, switches/options/menu items/tabs/dropdown and popover triggers and the four motion icon buttons with their own spring are excluded; reduced motion does not scale
+- UI: tooltips are now one implementation (collapsed sidebar labels, toolbar and icon hints); floating bubbles wait 120 ms before appearing with a fade in and out, and CSS bubbles fade both ways
+- UI: the unread badge pops in from 60% scale (was 0); the update dot on the settings gear appears the same way
+- UI: the tray-or-quit close confirmation reuses the shared confirm dialog, removing the duplicate implementation; reduced motion keeps a fade instead of an instant cut
+- Internal: page switches and the theme transition keep only the effects in use (three unused theme variants removed), and RefreshButton keeps only the controlled path; shared easing and spring constants are gathered and a check-stroke component is extracted
+
 ## [v0.12.0] - 2026-12-11
 
 ### 中文
