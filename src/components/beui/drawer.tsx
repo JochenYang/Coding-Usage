@@ -17,13 +17,15 @@ import { ExitingInert, ExitingProvider } from './exiting-inert'
  * returns to whatever opened it.
  *
  * Animation timing (avoids the "blink-and-miss-it" look):
- *   backdrop: immediate 250ms ease-out fade-in
- *   panel:    after an 80ms delay, spring slides in from 100% off the
- *             side of the screen (right by default)
- *             spring stiffness:220 / damping:26 / mass:0.9 ≈ 600ms visual
- *             length with a slight overshoot
- *   exit:     backdrop and panel leave together; spring slide-out is slightly
- *             faster than slide-in
+ *   backdrop: immediate 200ms ease-out fade-in
+ *   panel:    springs in from 100% off the side of the screen (right by
+ *             default) as soon as it is clicked — it is the answer to a click,
+ *             so nothing is held back — and has settled about 300ms later
+ *             spring stiffness:420 / damping:35 / mass:0.9, a trace of overshoot
+ *             (under 1px on a 560px panel) that reads as weight, not bounce
+ *   exit:     backdrop and panel leave together; the slide-out is a touch
+ *             quicker and crisper than the slide-in (gone in about 350ms)
+ *   reduced motion: both directions are a 200ms fade, no movement
  */
 export interface DrawerProps {
   open: boolean
@@ -45,9 +47,9 @@ export interface DrawerProps {
   originY?: number
 }
 
-const PANEL_SPRING = { type: 'spring', stiffness: 220, damping: 26, mass: 0.9 } as const
-/** Exit spring: slightly faster and crisper than entry, avoiding any lingering tail (visually ~350ms) */
-const EXIT_SPRING = { type: 'spring', stiffness: 260, damping: 30 } as const
+const PANEL_SPRING = { type: 'spring', stiffness: 420, damping: 35, mass: 0.9 } as const
+/** Exit spring: quicker and crisper than entry, with no tail left to linger */
+const EXIT_SPRING = { type: 'spring', stiffness: 500, damping: 40, mass: 0.9 } as const
 
 export function Drawer({
   open,
@@ -107,11 +109,14 @@ export function Drawer({
               // A click target only: focus belongs inside the panel, and Escape
               // or the panel's own controls are how a keyboard user closes it.
               tabIndex={-1}
+              // Full-bleed: the global button press feedback would shrink the
+              // scrim and uncover the page around its edges while it is clicked.
+              data-no-press
               onClick={() => dismissable && onOpenChange(false)}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.25, ease: EASE_OUT }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
               className={cn(
                 'fixed inset-0 z-40 h-full w-full cursor-default bg-black/40 backdrop-blur-sm',
                 backdropClassName,
@@ -127,7 +132,7 @@ export function Drawer({
               animate={
                 reduce
                   ? { opacity: 1, transition: { duration: 0.2, ease: EASE_OUT } }
-                  : { x: 0, scaleY: 1, transition: { ...PANEL_SPRING, delay: 0.08 } }
+                  : { x: 0, scaleY: 1, transition: PANEL_SPRING }
               }
               exit={
                 reduce

@@ -369,7 +369,7 @@ export function MultiSeriesChart({
                 style={{ originX: 0 }}
                 initial={reduce ? false : { scaleX: 0 }}
                 animate={{ scaleX: revealed ? 1 : 0 }}
-                transition={{ duration: 0.7, ease: EASE_OUT }}
+                transition={{ duration: 0.4, ease: EASE_OUT }}
               />
             </clipPath>
             <linearGradient id={`${clipId}-cross`} x1="0" x2="0" y1={PAD.top} y2={baselineY} gradientUnits="userSpaceOnUse">

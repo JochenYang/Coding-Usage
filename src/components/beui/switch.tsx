@@ -1,5 +1,6 @@
 import { animate, motion, MotionConfig, useReducedMotion } from "motion/react"
 import { useEffect, useId, useRef, useState } from "react"
+import { EASE_OUT } from "@/lib/ease"
 import { cn } from "@/lib/cn"
 
 // Heavy, deliberate thumb — high mass keeps the travel weighty without wobble.
@@ -43,10 +44,11 @@ export function Switch({
     if (disabled && isPressed) {
       // Shake around the resting position, always ending back at it — the
       // resting x is state-driven now, so the keyframes must not end at 0.
+      // The answer comes at once: nothing is held back, and it is over in 300ms.
       animate(
         thumbRef.current,
         { x: [restingX, restingX - 2, restingX + 2, restingX - 1, restingX] },
-        { delay: 0.2, duration: 0.6 },
+        { duration: 0.3, ease: EASE_OUT },
       )
     }
   }, [disabled, isPressed, reduce, restingX])

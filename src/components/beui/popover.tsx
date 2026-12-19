@@ -51,6 +51,13 @@ const GOO_CLOSE_SPRING = {
   bounce: 0.15,
 } as const;
 const HOVER_CLOSE_DELAY = 120;
+/**
+ * Hover and focus open the panel only once the pointer (or the focus) has
+ * stayed this long, so a pointer gliding across the trigger — or a Tab that
+ * passes through it — does not summon the panel. Crossing onto the panel itself
+ * still opens at once: there it has to cancel a pending close before it fires.
+ */
+const HOVER_OPEN_DELAY = 150;
 const CIRCLE_KAPPA = 0.5523;
 
 // `onPointerEnter`/`onPointerLeave` rather than the mouse pair: a tap fires
@@ -208,7 +215,10 @@ interface PopoverContextValue {
   open: boolean;
   setOpen: (open: boolean) => void;
   toggle: () => void;
+  /** The trigger was hovered or focused: opens after the intent delay. */
   openHover: () => void;
+  /** The panel itself was entered: opens now and cancels a pending close. */
+  keepOpen: () => void;
   scheduleClose: () => void;
   triggerMode: TriggerMode;
   side: Side;
@@ -282,6 +292,7 @@ export function Popover({
   const triggerRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rootHover = useHoverGesture();
   const progress = useMotionValue(defaultOpen ? 1 : 0);
 
@@ -291,32 +302,53 @@ export function Popover({
 
   const setOpen = useCallback(
     (next: boolean) => {
+      // Closing outranks a hover that is still waiting to open: otherwise a close
+      // inside the intent delay (Escape, an outside press) would be undone when
+      // the timer fires.
+      if (!next && openTimer.current) {
+        clearTimeout(openTimer.current);
+        openTimer.current = null;
+      }
       if (!controlled) setInternalOpen(next);
       onOpenChange?.(next);
     },
     [controlled, onOpenChange],
   );
 
-  const cancelClose = useCallback(() => {
+  const cancelPending = useCallback(() => {
     if (closeTimer.current) {
       clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
+    if (openTimer.current) {
+      clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
   }, []);
 
-  const openHover = useCallback(() => {
-    cancelClose();
+  /** Opens now and drops whatever was pending — the panel's own pointer enter. */
+  const keepOpen = useCallback(() => {
+    cancelPending();
     setOpen(true);
-  }, [cancelClose, setOpen]);
+  }, [cancelPending, setOpen]);
+
+  /** The trigger's pointer enter and focus: opens after the intent delay. */
+  const openHover = useCallback(() => {
+    cancelPending();
+    openTimer.current = setTimeout(() => {
+      openTimer.current = null;
+      setOpen(true);
+    }, HOVER_OPEN_DELAY);
+  }, [cancelPending, setOpen]);
 
   const scheduleClose = useCallback(() => {
-    cancelClose();
+    cancelPending();
     closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_DELAY);
-  }, [cancelClose, setOpen]);
+  }, [cancelPending, setOpen]);
 
   const toggle = useCallback(() => setOpen(!open), [setOpen, open]);
 
-  useEffect(() => () => cancelClose(), [cancelClose]);
+  useEffect(() => () => cancelPending(), [cancelPending]);
 
   useEffect(() => {
     const animation = animate(
@@ -342,7 +374,10 @@ export function Popover({
     const inPanel =
       focused instanceof HTMLElement && contentRef.current?.contains(focused);
     if (inPanel) triggerRef.current?.focus();
-  }, [setOpen]);
+    // Handing focus back fires the trigger's onFocus, which reads as hover: that
+    // must not queue another open right behind the close.
+    cancelPending();
+  }, [cancelPending, setOpen]);
   // The panel is portalled, so both trees participate in outside detection.
   const ignoreContent = useCallback(
     (target: Element) => Boolean(contentRef.current?.contains(target)),
@@ -360,6 +395,7 @@ export function Popover({
       setOpen,
       toggle,
       openHover,
+      keepOpen,
       scheduleClose,
       triggerMode: trigger,
       side,
@@ -379,6 +415,7 @@ export function Popover({
       setOpen,
       toggle,
       openHover,
+      keepOpen,
       scheduleClose,
       trigger,
       side,
@@ -531,7 +568,7 @@ export function PopoverContent({ children, className, ariaLabel }: PopoverConten
     contentRef,
     open,
     triggerMode,
-    openHover,
+    keepOpen,
     scheduleClose,
   } = ctx;
 
@@ -592,7 +629,7 @@ export function PopoverContent({ children, className, ariaLabel }: PopoverConten
 
   const hoverHandlers =
     triggerMode === "hover"
-      ? makeHoverHandlers(panelHover, openHover, scheduleClose)
+      ? makeHoverHandlers(panelHover, keepOpen, scheduleClose)
       : {};
 
   // Match the server and first client render, then attach the portal after

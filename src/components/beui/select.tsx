@@ -26,13 +26,13 @@ import { claimDismissScope, isTopDismissScope } from "@/lib/hooks/use-dismiss";
 
 const INSTANT_TRANSITION: Transition = { duration: 0 };
 
-// Spring with bounce powers the unfold/separation; per-property timings in the
-// content choreograph it (see SelectContent). Mirrors bouncy-accordion's feel.
-const CHEVRON_TRANSITION: Transition = { type: "spring", duration: 0.4, bounce: 0.3 };
+// Only the chevron keeps a bounce. The panel, its gap and the corners land
+// without one: a select is opened many times a day and stays inside 150–250 ms.
+const CHEVRON_TRANSITION: Transition = { type: "spring", duration: 0.25, bounce: 0.15 };
 
 const LIST_VARIANTS: Variants = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.035, delayChildren: 0.05 } },
+  show: { transition: { staggerChildren: 0.02, delayChildren: 0.04 } },
 };
 const ITEM_VARIANTS: Variants = {
   hidden: { opacity: 0, y: -6, filter: "blur(3px)" },
@@ -241,8 +241,8 @@ export function SelectTrigger({ className, children }: SelectTriggerProps) {
   const kfT: Transition = ctx.reduce
     ? { duration: 0 }
     : ctx.open
-      ? { duration: 0.6, times: [0, 0.4, 1], ease: EASE_OUT }
-      : { duration: 0.42, times: [0, 0.5, 1], ease: EASE_OUT };
+      ? { duration: 0.3, times: [0, 0.4, 1], ease: EASE_OUT }
+      : { duration: 0.2, times: [0, 0.5, 1], ease: EASE_OUT };
   return (
     <motion.button
       type="button"
@@ -353,10 +353,10 @@ export function SelectContent({ className, children }: SelectContentProps) {
   const nearRadius = open ? 12 : 0;
 
   const gapT: Transition = open
-    ? { type: "spring", duration: 0.6, bounce: 0.5, delay: 0.12 }
-    : { type: "spring", duration: 0.3, bounce: 0.1 };
+    ? { type: "spring", duration: 0.2, bounce: 0, delay: 0.04 }
+    : { type: "spring", duration: 0.16, bounce: 0 };
   const radiusT: Transition = open
-    ? { duration: 0.3, ease: EASE_OUT, delay: 0.14 }
+    ? { duration: 0.2, ease: EASE_OUT, delay: 0.04 }
     : { duration: 0.16, ease: EASE_OUT };
 
   // Items stay mounted (open just animates the panel) so each item's label
@@ -392,10 +392,10 @@ export function SelectContent({ className, children }: SelectContentProps) {
           : {
               opacity: open
                 ? { duration: 0.18 }
-                : { duration: 0.16, delay: 0.12 },
+                : { duration: 0.16, delay: 0.04 },
               height: open
-                ? { type: "spring", duration: 0.42, bounce: 0.14 }
-                : { duration: 0.26, ease: EASE_OUT, delay: 0.14 },
+                ? { type: "spring", duration: 0.22, bounce: 0 }
+                : { duration: 0.16, ease: EASE_OUT, delay: 0.04 },
               marginTop: isTop ? INSTANT_TRANSITION : gapT,
               marginBottom: isTop ? gapT : INSTANT_TRANSITION,
               borderTopLeftRadius: isTop ? INSTANT_TRANSITION : radiusT,

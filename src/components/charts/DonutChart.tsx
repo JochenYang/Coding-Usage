@@ -185,7 +185,7 @@ export function DonutChart({
             style={RING_ORIGIN}
             initial={reduce ? false : { rotate: -90, scale: 0.88, opacity: 0 }}
             animate={shown ? { rotate: 0, scale: 1, opacity: 1 } : undefined}
-            transition={{ duration: 0.9, ease: EASE_OUT }}
+            transition={{ duration: 0.4, ease: EASE_OUT }}
             onAnimationComplete={() => setEntered(true)}
           >
             {placed.map((segment, index) => {
@@ -206,7 +206,7 @@ export function DonutChart({
                     reduce
                       ? { duration: 0 }
                       : {
-                          opacity: { duration: 0.4, ease: EASE_OUT, delay: entered ? 0 : 0.15 + index * 0.06 },
+                          opacity: { duration: 0.4, ease: EASE_OUT, delay: entered ? 0 : 0.04 + index * 0.03 },
                           scale: FOCUS_SPRING,
                         }
                   }
@@ -317,7 +317,7 @@ export function DonutChart({
                         style={{ backgroundColor: s.color }}
                         initial={reduce ? false : { scaleX: 0 }}
                         animate={{ scaleX: shown ? s.share : 0 }}
-                        transition={reduce ? { duration: 0 } : { ...FOCUS_SPRING, delay: entered ? 0 : 0.2 + i * 0.06 }}
+                        transition={reduce ? { duration: 0 } : { ...FOCUS_SPRING, delay: entered ? 0 : 0.08 + i * 0.03 }}
                       />
                     </span>
                   )}
