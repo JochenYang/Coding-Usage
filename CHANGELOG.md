@@ -10,6 +10,16 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.12.2] - 2026-12-19
+
+### 中文
+- 界面：整行按钮（提醒行、近期活动、服务商卡头与账号行、环形图图例、模型对比行）按下改为底色变化，不再整行缩进
+- 界面：铃铛预览面板可接收键盘焦点：焦点移入面板时保持打开，离开后关闭
+
+### English
+- UI: full-row buttons (alerts, recent activity, provider card headers and account rows, donut legend, model compare rows) now answer a press with a background change instead of shrinking the whole row
+- UI: the bell preview panel can now hold keyboard focus — it stays open while focus is inside it and closes when focus leaves
+
 ## [v0.12.1] - 2026-12-19
 
 ### 中文
