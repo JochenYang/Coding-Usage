@@ -17,12 +17,14 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 - 修复：Antigravity App 额度卡可能显示一份与 App 自己的面板对不上的「全部模型 100%」——2.42 写入的一处登录在额度服务名下没有套餐，接口对它只返回默认列表；现在这种读数不再采信，卡片改读本机上真正带套餐额度的登录，接口返回什么结构（按周 / 5 小时，或按模型）就显示什么
 - 修复：Antigravity 周额度用完时，卡片不再把「5 小时额度」那一行隐藏——此时服务端会给它打上停用标记，Antigravity 面板照常显示，卡片现在与面板一致
 - 界面：Antigravity 按模型给出的额度（每个模型的各推理档位各占一条）现在每个模型只占一行，行内列出各档位的剩余百分比，进度条取最紧的档位；此前这些行全部显示成同一条「额度剩余」
+- 新增：OpenKodo 供应商额度查询——在账号里填入 API Key（`ok_live_…`）即可显示 5 小时 / 7 天 / 月度套餐额度与重置时间
 
 ### English
 - Fix: the Antigravity App quota card kept flipping between a reading and "no sign-in found" — Antigravity 2.42 moved its sign-in to a new system credential entry while this app still read the old one; the new entry is read now (older Antigravity builds still fall back to the original), and the card keeps refreshing with the app closed
 - Fix: the Antigravity App quota card could show an "all models 100%" list that did not match the app's own panel — one login 2.42 writes carries no plan with the quota service, which answers it with a default list; such a reading is no longer trusted, the card moves on to a login on the machine that does carry the plan, and whatever structure the service returns (weekly / 5-hour pools, or per model) is what it shows
 - Fix: the Antigravity card no longer hides the "5-hour limit" row once the weekly limit is used up — the service flags that bucket as switched off, Antigravity's panel still shows it, and so does the card
 - UI: Antigravity's per-model allowance (one entry per reasoning tier of a model) now takes one row per model, listing each tier's remaining percentage with the bar set by the tightest tier; these rows all read the same "quota remaining" before
+- New: OpenKodo provider quota — paste an API key (`ok_live_…`) in the account and it shows the 5-hour / 7-day / monthly plan quota with reset times
 
 ## [v0.12.2] - 2026-12-19
 

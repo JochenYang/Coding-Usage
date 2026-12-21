@@ -20,6 +20,7 @@ import { useTheme } from '@/components/ThemeProvider'
 import { useStripSvgTitle } from '@/lib/hooks/use-strip-svg-title'
 import commandcodeLogo from '@/components/logos/commandcode.png'
 import warpLogo from '@/components/logos/warp.svg'
+import openkodoLogo from '@/components/logos/openkodo.svg'
 
 /**
  * Brand icon registry: maps a ProviderDef.logo slug to a bundled
@@ -54,6 +55,8 @@ const ICON_MAP: Record<string, ReactNode> = {
   // Warp's official pixel icon (from warp.dev), bundled locally; the black
   // pixel W sits in a white frame that vanishes on the light cards
   warp: <img src={warpLogo} className="h-full w-full" alt="" />,
+  // OpenKodo's official brand mark (from openkodo.ai/brand), bundled locally
+  openkodo: <img src={openkodoLogo} className="h-full w-full rounded" alt="" />,
 }
 
 /**

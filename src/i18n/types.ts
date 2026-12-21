@@ -105,6 +105,7 @@ export interface Dict {
     copilot: { name: string; tagline: string; plan: string }
     /** Tagline doubles as the dedicated-short-lived-key warning (key can bill) */
     warp: { name: string; tagline: string; plan: string }
+    openkodo: { name: string; tagline: string; plan: string }
   }
   provider: {
     balanceLabel: (currency: string) => string

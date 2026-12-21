@@ -109,6 +109,7 @@ export const enUS: Dict = {
       tagline: 'Monthly requests · use a dedicated short-lived key (it can bill — never your main key)',
       plan: 'Warp',
     },
+    openkodo: { name: 'OpenKodo', tagline: 'Subscription · 5-hour / 7-day / monthly windows', plan: 'OpenKodo' },
   },
   provider: {
     balanceLabel: (currency: string) => `Balance (${currency})`,

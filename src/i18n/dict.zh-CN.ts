@@ -104,6 +104,7 @@ export const zhCN: Dict = {
     cursor: { name: 'Cursor', tagline: '订阅套餐 · 总额度与 Auto/API 分开计量', plan: 'Cursor' },
     copilot: { name: 'GitHub Copilot', tagline: '订阅套餐 · 高级请求余量', plan: 'Copilot' },
     warp: { name: 'Warp', tagline: '月请求额度 · 请用专用短效 Key（Key 可发起计费，勿用主 Key）', plan: 'Warp' },
+    openkodo: { name: 'OpenKodo', tagline: '订阅套餐 · 5 小时 / 7 天 / 月度窗口', plan: 'OpenKodo' },
   },
   provider: {
     balanceLabel: (currency: string) => `账户余额（${currency}）`,

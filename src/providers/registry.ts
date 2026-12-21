@@ -14,6 +14,7 @@ import { ollamaCloud } from './ollama-cloud'
 import { cursor } from './cursor'
 import { copilot } from './copilot'
 import { warp } from './warp'
+import { openkodo } from './openkodo'
 
 /** Add a new provider: write an adapter file and register it below */
 export const PROVIDERS: ProviderDef[] = [
@@ -36,6 +37,7 @@ export const PROVIDERS: ProviderDef[] = [
   cursor,
   copilot,
   warp,
+  openkodo,
 ]
 
 export function getProvider(id: string): ProviderDef | undefined {
