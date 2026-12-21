@@ -766,6 +766,7 @@ export const enUS: Dict = {
     subtitle: 'Subscription quota · remaining',
     groupGemini: 'Gemini models',
     groupThirdParty: 'Claude and GPT models',
+    groupModels: 'All models',
     groupOther: 'Other models',
     // These rows are REMAINING, unlike the used-percentage rows on the other
     // subscription cards, so the wording says so explicitly.
@@ -777,6 +778,8 @@ export const enUS: Dict = {
     notInstalled: 'Not installed',
     needsLogin: (client: string) =>
       `No ${client} login was found on this machine. Sign in once in ${client} — it can stay closed afterwards and this card keeps refreshing.`,
+    noPlan: (client: string) =>
+      `A ${client} sign-in was found, but no Antigravity plan allowance is attached to it. Open ${client} to check your plan; if this stays, sign in to ${client} once more.`,
     staleHandshake: 'The stored login was rejected. Sign in again in Antigravity and retry.',
     refreshUnavailable:
       'The stored login could not be refreshed (Antigravity client not found, the login saved in the system unreadable, the refresh service unreachable, or the like); the sign-in itself may still be valid. Check that Antigravity is installed and retry later; if this persists, update this app.',

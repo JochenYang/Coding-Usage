@@ -783,6 +783,7 @@ export interface Dict {
     subtitle: string
     groupGemini: string
     groupThirdParty: string
+    groupModels: string
     groupOther: string
     windowWeekly: string
     windowFiveHour: string
@@ -792,6 +793,8 @@ export interface Dict {
     notInstalled: string
     /** `client` is the brand name ("Antigravity IDE"), not translated */
     needsLogin: (client: string) => string
+    /** A login was found, but the service attaches no plan allowance to it */
+    noPlan: (client: string) => string
     staleHandshake: string
     refreshUnavailable: string
     unavailable: string

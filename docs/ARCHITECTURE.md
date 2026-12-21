@@ -76,7 +76,9 @@ electron/
                           # 订阅额度探针（本地登录 → 官方接口）
   antigravity-quota.ts    # Antigravity IDE / App / CLI 三张额度卡共用的探针：同一个账号的额度是一个池，三端
                           # 都走 Cloud Code 接口，区别只在登录从哪读——IDE 读自己的 state.vscdb（旧版本另有
-                          # 回环服务兜底），App 与 CLI 读系统 keyring 里两者共用的一条（经平台自带工具读取：
+                          # 回环服务兜底），App 与 CLI 从系统 keyring 里自己的一条读起（App 2.42 起是
+                          # `antigravity-unified`，读不到或名下没有套餐额度时回退 CLI 的 `antigravity`，再回退
+                          # 到 state.vscdb；经平台自带工具读取：
                           # Windows 的 CredReadW、macOS 的 security、Linux 的 secret-tool，不引入原生依赖）；
                           # 刷新用的 OAuth client 运行时从已安装的程序文件里读取，不写入仓库；额度响应在
                           # 回传与落盘前收窄到卡片解析的字段；同时判定客户端
@@ -182,15 +184,21 @@ electron/
    官方 device-code 授权拿控制面密钥，Cookie 粘贴为手动回退）→ 需要时调官方接口 →
    **只把归一化的额度字段与计划名**回传渲染层；凭据不出主进程。
    JetBrains 与 Windsurf 不联网：前者读 IDE 配置，后者读 IDE 本地缓存（打开 Windsurf 后才会更新）。
-   Antigravity 的三张卡是两份登录、一个池：额度按账号计，不按客户端分，同一账号下三张卡数字相同；
-   IDE 读自己的登录，App 与 CLI 共用系统 keyring 里的一条，两张卡同时请求时共享一次读取与一次请求。
+   Antigravity 的三张卡共用账号的一个池：额度按账号计，不按客户端分，同一账号下三张卡数字相同。每张卡从
+   自己客户端的登录读起——IDE 读 `state.vscdb`；App 与 CLI 读系统 keyring 里自己的一条（App 2.42 起是
+   `gemini:antigravity-unified`，CLI 仍在 `gemini:antigravity`）——读不到登录、或该登录名下没有套餐额度时
+   再依次试本机其它的 Antigravity 登录（CLI 卡只读自己那条）。App 卡因此会落到 `state.vscdb`：2.42 写进
+   keyring 的那份登录由另一个 OAuth 客户端签发，Cloud Code 不给它套餐项目，额度接口对它只回一份默认的
+   按模型列表，而 App 自己的面板读的是 `state.vscdb` 那份。`loadCodeAssist` 没给出套餐项目时额度数字不采信
+   （报 `no-plan`）；落到同一份登录的卡共享一次读取与一次请求。
    三张卡都带一项安装状态
    （`installed`），只有主进程查得实（目前仅 Windows）才报 `false`，卡片据此标注「未安装」——额度照常
    读取卸载后残留的登录。
    **订阅额度进提醒引擎**：订阅卡不经过 `results`，它们唯一的共同记录是主进程 `quota-cache.json` 里的
    上次成功读数（`quotaSnapshot()`）。`src/lib/subscription-alerts.ts` 用每张卡自己的解析器（与卡片渲染
    同一份代码，Amp / Factory / Devin 的解析器因此从组件搬到了 `src/lib/*-quota.ts`）把快照归一成
-   `deriveAlerts` 的额外来源：每个窗口一条已用百分比 metric，带窗口 id、当前语言的窗口名与 `resetsAt`。
+    `deriveAlerts` 的额外来源：每个窗口一条已用百分比 metric，带窗口 id、当前语言的窗口名与 `resetsAt`
+    （Antigravity 的按模型结构是每个模型一条，id 为 `models.<模型 id>`，已用量取最紧的档位）。
    规则：只看 `enabledSubscriptions` 里的卡（禁用的卡不再用它留下的快照报警）；超过 24 小时的快照不算
    读数；Antigravity 三张卡是同一个额度池，只取三槽里最新的一份、以「Antigravity」一条来源报警，服务
    报的剩余百分比在此反转为已用；Qoder 不报重置时间，暂不接入。主进程每次写入新读数后向所有渲染进程
@@ -369,10 +377,12 @@ electron/
   看起来完整、换机后却恢复不出凭据的包。凭据另外只会去它本来该去的地方：它所认证的 provider 请求，以及用户自己
   配置的推送 webhook。
 - 探针只读本地登录文件，不修改、不上传；写入类操作（Agent 配置）先备份再 CAS 写入。
-- Antigravity App / CLI 的登录在系统 keyring 里（go-keyring 的 `gemini` / `antigravity`），探针经平台
+- Antigravity App / CLI 的登录在系统 keyring 里（go-keyring 的 service `gemini`：App 的 user 是
+  `antigravity-unified`，2.42 之前的 App 与 CLI 是 `antigravity`），探针经平台
   自带工具只读取出、只在主进程内存里使用，不写回、不落盘、不记日志；刷新后的 access token 同样只在
   内存里。额度响应在回传与落盘之前收窄到卡片解析的字段，服务端包在外层的内容（信封、账号标识等）
-  不出主进程。该 keyring 条目只有 Windows 一侧对照过真实安装：macOS 上 go-keyring 写入的值带
+  不出主进程。这两个 keyring 条目只有 Windows 一侧对照过真实安装（`antigravity-unified` 对 2.42.0，
+  `antigravity` 对 2.34 时代）：macOS 上 go-keyring 写入的值带
   `go-keyring-base64:`（旧版 `go-keyring-encoded:`）前缀，读取时解包，但首次读取可能触发系统钥匙串的
   授权提示；Linux 上 `secret-tool` 的退出码 1 分不清「没有条目」和「钥匙串被锁」，后者会被当成
   「未登录」来提示。这两处都未实测。

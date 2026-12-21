@@ -97,6 +97,37 @@ describe('subscriptionAlertSources', () => {
     ])
   })
 
+  it('raises one Antigravity metric per model on the per-model summary, by its tightest tier', () => {
+    // The newer summary: one bucket per reasoning tier of a model, no window,
+    // so the model's name is all an alert has to go on
+    const sources = subscriptionAlertSources(
+      {
+        antigravity: fresh({
+          groups: [
+            {
+              displayName: 'All Models',
+              buckets: [
+                { bucketId: 'gemini-4-carbon-medium', displayName: 'Gemini 4 Carbon (Medium)', remainingFraction: 1 },
+                { bucketId: 'gemini-4-carbon-high', displayName: 'Gemini 4 Carbon (High)', remainingFraction: 0.4 },
+                { bucketId: 'claude-opus-5-5-max', displayName: 'Claude Opus 5.5 (Max)', remainingFraction: 1 },
+                { bucketId: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)' },
+              ],
+            },
+          ],
+        }),
+      },
+      new Set(['antigravity']),
+      zhCN,
+      NOW,
+    )
+    // The metric id is the model's own id, which a renamed display model name
+    // does not change under an existing alert
+    expect(sources[0]?.metrics.map((m) => [m.id, m.label, m.percent])).toEqual([
+      ['models.gemini-4-carbon', `${zhCN.antigravityQuota.groupModels} · Gemini 4 Carbon`, 60],
+      ['models.claude-opus-5-5', `${zhCN.antigravityQuota.groupModels} · Claude Opus 5.5`, 100],
+    ])
+  })
+
   it('labels local-plan windows from the shared windows table and leaves resetsAt out when the probe has none', () => {
     const sources = subscriptionAlertSources(
       {

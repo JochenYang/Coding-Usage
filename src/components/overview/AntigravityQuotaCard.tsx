@@ -9,8 +9,8 @@ import { useStripSvgTitle } from '@/lib/hooks/use-strip-svg-title'
 import { useData } from '@/lib/data-context'
 import {
   ANTIGRAVITY_FLAVOURS,
-  ANTIGRAVITY_GROUP_LABELS,
-  ANTIGRAVITY_WINDOW_LABELS,
+  antigravityBucketLabel,
+  antigravityGroupLabel,
   summarizeAntigravityQuota,
   type AntigravityFlavour,
   type AntigravityQuotaVM,
@@ -19,12 +19,6 @@ import { ProgressBar } from '@/components/common/ProgressBar'
 import { Badge } from '@/components/common/Badge'
 import { CardWatermark } from '@/components/common/CardWatermark'
 import { cn } from '@/lib/cn'
-
-// The label maps live in @/lib/antigravity-quota so the alert engine names a
-// group and a window exactly as the card does. The local names keep the JSX
-// unchanged.
-const GROUP_LABELS = ANTIGRAVITY_GROUP_LABELS
-const WINDOW_LABELS = ANTIGRAVITY_WINDOW_LABELS
 
 /**
  * Race budget for the main-process probe: it may read the updater manifest,
@@ -46,6 +40,7 @@ const PROBE_RACE_TIMEOUT_MS = 60_000
  */
 function unavailableMessage(reason: string | null | undefined, client: string, t: Dict): string {
   if (reason === 'no-credentials') return t.antigravityQuota.needsLogin(client)
+  if (reason === 'no-plan') return t.antigravityQuota.noPlan(client)
   if (
     reason === 'refresh-unavailable' ||
     reason === 'keyring-unavailable' ||
@@ -62,8 +57,8 @@ function unavailableMessage(reason: string | null | undefined, client: string, t
 /**
  * Antigravity subscription quota card, one instance per client. Read through
  * the official Cloud Code API with the login that client keeps (see
- * electron/antigravity-quota.ts) — the IDE's own store, or the system keyring
- * entry the app and the CLI share — with the IDE's local service as a fallback.
+ * electron/antigravity-quota.ts) — the IDE's own store, or the client's own
+ * entry in the system keyring — with the IDE's local service as a fallback.
  * No client has to be running for the card to keep refreshing.
  *
  * The three cards show one allowance: an account's quota is not split by
@@ -71,7 +66,9 @@ function unavailableMessage(reason: string | null | undefined, client: string, t
  *
  * These are REMAINING percentages, matching Antigravity's own "…Limit
  * Remaining" panel, so the rows are labelled as remaining rather than reusing
- * the used-percentage wording of the neighbouring cards.
+ * the used-percentage wording of the neighbouring cards. On the newer
+ * per-model summary a row is one model, its bar the tightest of its reasoning
+ * tiers, and the tiers themselves are listed under it.
  *
  * `onWideChange` reports whether the card wants two grid tracks: it asks only
  * when there really are two model groups to lay out side by side. Whether it
@@ -225,13 +222,13 @@ export function AntigravityQuotaCard({
           {vm.groups.map((group) => (
             <div key={`${group.id}-${group.serverName}`}>
               <p className="text-[11px] font-medium text-muted-foreground">
-                {GROUP_LABELS[group.id](t)}
+                {antigravityGroupLabel(group, t)}
               </p>
               <div className="mt-2 space-y-3">
                 {group.buckets.map((bucket) => (
                   <div key={bucket.id}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">{WINDOW_LABELS[bucket.window](t)}</span>
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="min-w-0 text-muted-foreground">{antigravityBucketLabel(bucket, t)}</span>
                       <span
                         className={cn(
                           'tabular-nums',
@@ -252,6 +249,15 @@ export function AntigravityQuotaCard({
                       metric="remaining"
                       className="mt-1.5"
                     />
+                    {/* The reasoning tiers the row was folded from, each with
+                        its own figure; one tier alone is the row itself */}
+                    {bucket.tiers.length > 1 && (
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                        {bucket.tiers
+                          .map((tier) => `${tier.name ?? t.antigravityQuota.windowOther} ${Math.round(tier.remainingPct)}%`)
+                          .join(' · ')}
+                      </p>
+                    )}
                     {bucket.resetsAt != null && (
                       <p className="mt-1 text-[11px] text-subtle">
                         {formatCountdown(bucket.resetsAt, now, t)}

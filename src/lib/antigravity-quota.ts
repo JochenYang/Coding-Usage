@@ -13,9 +13,15 @@
  * The service answers with a `{ response: { groups: [...] } }` envelope, though
  * `groups` at the top level and under `summary` have also been seen, so all
  * three are accepted. Each group holds buckets with a `remainingFraction`
- * (0–1, where 1 means the whole allowance is still there) and an ISO `resetTime`.
- * The fraction is **omitted once the allowance is exhausted**, so a missing
- * value is read as 0 — dropping it would hide an empty pool from the card.
+ * (0–1, where 1 means the whole allowance is still there). A group comes in
+ * two shapes: pools of time windows (`gemini-weekly`, `3p-5h`) with an ISO
+ * `resetTime`, or — on the newer per-model summary — one bucket per reasoning
+ * tier of a model ("All Models" / `gemini-4-carbon-medium`), named by its
+ * `displayName`, holding the tighter of that tier's weekly and 5-hour caps and
+ * carrying no window or reset time. The per-model buckets are folded into one
+ * row per model. The fraction is **omitted once the allowance is exhausted**,
+ * so a missing value is read as 0 — dropping it would hide an empty pool from
+ * the card.
  *
  * Note the direction: these are REMAINING fractions, matching the IDE's
  * "…Limit Remaining" panel. Every other quota card in this app reports *used*
@@ -54,30 +60,67 @@ export function isAntigravityFlavour(value: unknown): value is AntigravityFlavou
 
 export type AntigravityWindowId = 'weekly' | 'fiveHour' | 'other'
 
-/** Which pool a group belongs to; the server's own group name is English-only */
-export type AntigravityGroupId = 'gemini' | 'thirdParty' | 'other'
+/**
+ * Which pool a group belongs to: one of Antigravity's two model pools, the
+ * per-model summary (`models`), or a group this build does not recognise. The
+ * service's own group names are English-only, hence the stable ids.
+ */
+export type AntigravityGroupId = 'gemini' | 'thirdParty' | 'models' | 'other'
 
 /**
  * Label accessors keyed by the summarizer's stable ids, never by string
  * concatenation: a new id then fails the build here instead of rendering a raw
- * i18n key. Both maps are exhaustive over their union by type. Shared by the
- * card and the alert engine.
+ * i18n key. Both maps are exhaustive over their union by type. The card and
+ * the alert engine read them through {@link antigravityGroupLabel} and
+ * {@link antigravityBucketLabel}, so the two name a row exactly alike.
  */
-export const ANTIGRAVITY_GROUP_LABELS: Record<AntigravityGroupId, (t: Dict) => string> = {
+const GROUP_LABELS: Record<AntigravityGroupId, (t: Dict) => string> = {
   gemini: (t) => t.antigravityQuota.groupGemini,
   thirdParty: (t) => t.antigravityQuota.groupThirdParty,
+  models: (t) => t.antigravityQuota.groupModels,
   other: (t) => t.antigravityQuota.groupOther,
 }
 
-export const ANTIGRAVITY_WINDOW_LABELS: Record<AntigravityWindowId, (t: Dict) => string> = {
+const WINDOW_LABELS: Record<AntigravityWindowId, (t: Dict) => string> = {
   weekly: (t) => t.antigravityQuota.windowWeekly,
   fiveHour: (t) => t.antigravityQuota.windowFiveHour,
   other: (t) => t.antigravityQuota.windowOther,
 }
 
+/** A group's heading, in the active locale */
+export function antigravityGroupLabel(group: AntigravityGroupVM, t: Dict): string {
+  return GROUP_LABELS[group.id](t)
+}
+
+/** A bucket's row label: the window it refreshes in, or the model it belongs to */
+export function antigravityBucketLabel(bucket: AntigravityBucketVM, t: Dict): string {
+  return bucket.model ?? WINDOW_LABELS[bucket.window](t)
+}
+
+/** One reasoning tier of a model, as the per-model summary lists it */
+export interface AntigravityTierVM {
+  /** The tier as the service names it ("Medium"); null when the name carries none */
+  name: string | null
+  /** Remaining allowance 0-100 */
+  remainingPct: number
+}
+
 export interface AntigravityBucketVM {
   id: string
   window: AntigravityWindowId
+  /**
+   * The model this row is the allowance of ("Gemini 4 Carbon"); null for a
+   * window bucket, whose row is labelled by its window.
+   *
+   * The newer summary lists every reasoning tier of a model as a bucket of its
+   * own — "Gemini 4 Carbon (Low)", "(Medium)", "(High)" — each holding the
+   * tighter of that tier's weekly and 5-hour caps. Ten models arrive as
+   * thirty-two rows that way, so they are folded into one row per model: the
+   * tightest tier sets `remainingPct` and every tier is kept in `tiers`.
+   */
+  model: string | null
+  /** The tiers folded into the row, in the service's order; empty for a window bucket */
+  tiers: AntigravityTierVM[]
   /** Remaining allowance 0-100 (the service reports remaining, not used) */
   remainingPct: number
   resetsAt: number | null
@@ -118,14 +161,38 @@ function windowId(raw: unknown): AntigravityWindowId {
   return 'other'
 }
 
+/** How a window bucket is named: the pool, then its window (`gemini-weekly`, `3p-5h`) */
+const WINDOW_BUCKET_ID = /-(weekly|5h)$/i
+
 /**
- * Which pool the group describes. The bucket ids carry the routing prefix
- * (`gemini-weekly`, `3p-weekly` — "3p" is Antigravity's third-party pool for
- * Claude/GPT), which is stabler than the display name.
+ * Whether a bucket is one model's allowance rather than a time window.
+ *
+ * A window bucket says so in either of two places — a `window`, or an id that
+ * ends in its window — and the per-model buckets have neither (only
+ * `bucketId`, `displayName`, `remainingFraction`). Requiring both to be absent
+ * is what keeps a window bucket that arrives without its `window` field from
+ * being read as a model. `resetTime` is deliberately not a third signal: a
+ * per-model bucket holds the tighter of two caps, and a `resetTime` on it
+ * saying when that cap lifts is only to be expected.
  */
-function groupId(serverName: string, buckets: unknown[]): AntigravityGroupId {
-  const ids = buckets
-    .map((b) => (isRecord(b) && typeof b.bucketId === 'string' ? b.bucketId.toLowerCase() : ''))
+function isModelBucket(raw: Record<string, unknown>): boolean {
+  if (typeof raw.window === 'string' && raw.window !== '') return false
+  if (typeof raw.bucketId === 'string' && WINDOW_BUCKET_ID.test(raw.bucketId)) return false
+  return true
+}
+
+/**
+ * Which pool the group describes. A group that is nothing but per-model
+ * buckets spans both pools and is `models`. Otherwise the window buckets carry
+ * the routing prefix (`gemini-weekly`, `3p-weekly` — "3p" is Antigravity's
+ * third-party pool for Claude/GPT), which is stabler than the display name;
+ * the name is what is left to go by when the ids carry no prefix.
+ */
+function groupId(serverName: string, rawBuckets: Record<string, unknown>[]): AntigravityGroupId {
+  if (rawBuckets.length > 0 && rawBuckets.every(isModelBucket)) return 'models'
+  const ids = rawBuckets
+    .filter((b) => !isModelBucket(b))
+    .map((b) => (typeof b.bucketId === 'string' ? b.bucketId.toLowerCase() : ''))
     .join(' ')
   if (ids.includes('gemini')) return 'gemini'
   if (ids.includes('3p') || ids.includes('third')) return 'thirdParty'
@@ -142,19 +209,34 @@ function parseResetTime(raw: unknown): number | null {
   return Number.isNaN(parsed) ? null : parsed
 }
 
-function readBucket(raw: unknown): AntigravityBucketVM | null {
-  if (!isRecord(raw)) return null
-  // A disabled bucket is not something the plan currently grants
-  if (raw.disabled === true) return null
+/** A bucket the plan does not grant: flagged, and with no fraction to show */
+function isDroppedBucket(raw: Record<string, unknown>): boolean {
+  const fraction = raw.remainingFraction
+  return raw.disabled === true && !(typeof fraction === 'number' && Number.isFinite(fraction))
+}
+
+function readBucket(raw: Record<string, unknown>): AntigravityBucketVM | null {
   // The service omits remainingFraction once the allowance is exhausted, so a
   // missing fraction means 0% left — not "no data". Dropping the bucket here
   // used to make an exhausted pool disappear from the card entirely.
   const fraction = raw.remainingFraction
-  const remaining = typeof fraction === 'number' && Number.isFinite(fraction) ? fraction : 0
+  const hasFraction = typeof fraction === 'number' && Number.isFinite(fraction)
+  // A bucket flagged `disabled` that still carries a fraction is a reading:
+  // once the weekly limit is used up the service switches the 5-hour limit off
+  // ("does not currently apply") and flags its bucket, and Antigravity's own
+  // panel keeps the row at 97%. One flagged with no fraction is a pool the
+  // plan does not grant, and there is nothing in it to show.
+  if (isDroppedBucket(raw)) return null
+  const remaining = hasFraction && typeof fraction === 'number' ? fraction : 0
   const id = typeof raw.bucketId === 'string' && raw.bucketId !== '' ? raw.bucketId : 'bucket'
+  // A per-model bucket's name is what tells it from its siblings; a window
+  // bucket's ("Weekly Limit Remaining") says nothing its window does not
+  const name = typeof raw.displayName === 'string' && raw.displayName !== '' ? raw.displayName : id
   return {
     id,
     window: windowId(raw.window),
+    model: isModelBucket(raw) ? name : null,
+    tiers: [],
     // Clamp: the service has been seen at exactly 1, and a stray >1 would draw
     // a bar past its track
     remainingPct: Math.max(0, Math.min(100, remaining * 100)),
@@ -164,13 +246,84 @@ function readBucket(raw: unknown): AntigravityBucketVM | null {
   }
 }
 
+/**
+ * How a per-model bucket of one reasoning tier is named: the model's id, then
+ * the tier (`gemini-4-carbon-medium`). Only these words are tiers — a bucket
+ * whose id ends in anything else is a model of its own, however much its name
+ * looks like a sibling's ("…-preview" beside "…-experimental").
+ */
+const TIER_BUCKET_ID = /^(.*)-(low|medium|high|max|xhigh)$/i
+
+/**
+ * The model a bucket is a tier of, when both of its names say so: the id ends
+ * in a tier and the display name ends in that same tier ("Gemini 4 Carbon
+ * (Medium)"). One name alone is not taken for it — a bucket named only by its
+ * id, or whose name carries some other bracketed word, stays a row of its own.
+ * Null when the bucket is no tier.
+ */
+function tierOf(bucket: AntigravityBucketVM): { base: string; model: string; tier: string } | null {
+  const id = TIER_BUCKET_ID.exec(bucket.id)
+  const name = /^(.*) \(([^()]+)\)$/.exec(bucket.model ?? '')
+  if (!id || !name || name[2].toLowerCase() !== id[2].toLowerCase()) return null
+  return { base: id[1], model: name[1], tier: name[2] }
+}
+
+/**
+ * One row per model out of a per-model group, in the service's order. The
+ * tightest tier sets the row's remaining figure — and lends it its reset time
+ * and note, so the countdown under the bar is the tightest tier's — and every
+ * tier stays on the row. Nothing of the service's breakdown is dropped, only
+ * stacked.
+ */
+function foldTiers(buckets: AntigravityBucketVM[]): AntigravityBucketVM[] {
+  // A folded row stands where the first of its tiers stood; a bucket that is
+  // no tier keeps its own place
+  const membersOf = new Map<string, AntigravityBucketVM[]>()
+  const placed: Array<AntigravityBucketVM | string> = []
+  for (const bucket of buckets) {
+    const tier = tierOf(bucket)
+    if (!tier) {
+      placed.push(bucket)
+      continue
+    }
+    const members = membersOf.get(tier.base)
+    if (members) members.push(bucket)
+    else {
+      membersOf.set(tier.base, [bucket])
+      placed.push(tier.base)
+    }
+  }
+  return placed.map((entry) => {
+    if (typeof entry !== 'string') return entry
+    const members = membersOf.get(entry) ?? []
+    // One tier on its own is a row exactly as it came, except that its id is
+    // the model's base id — the same id it gets once a second tier joins it,
+    // so a metric's identity does not move.
+    return members.length > 1 ? foldRow(entry, members) : { ...(members[0] as AntigravityBucketVM), id: entry }
+  })
+}
+
+function foldRow(base: string, members: AntigravityBucketVM[]): AntigravityBucketVM {
+  const tightest = members.reduce((lowest, member) => (member.remainingPct < lowest.remainingPct ? member : lowest))
+  return {
+    ...tightest,
+    id: base,
+    model: tierOf(members[0])?.model ?? base,
+    tiers: members.map((member) => ({ name: tierOf(member)?.tier ?? null, remainingPct: member.remainingPct })),
+  }
+}
+
 function readGroup(raw: unknown): AntigravityGroupVM | null {
   if (!isRecord(raw)) return null
   const serverName = typeof raw.displayName === 'string' ? raw.displayName : ''
-  const rawBuckets = Array.isArray(raw.buckets) ? raw.buckets : []
+  const rawBuckets = Array.isArray(raw.buckets) ? raw.buckets.filter(isRecord) : []
   const buckets = rawBuckets.map(readBucket).filter((b): b is AntigravityBucketVM => b !== null)
   if (buckets.length === 0) return null
-  return { id: groupId(serverName, rawBuckets), serverName, buckets }
+  // A bucket the card will not show does not get a say in what the group is:
+  // counting a dropped bucket would misroute the group that remains
+  const granted = rawBuckets.filter((b) => !isDroppedBucket(b))
+  const id = groupId(serverName, granted)
+  return { id, serverName, buckets: id === 'models' ? foldTiers(buckets) : buckets }
 }
 
 /** Pull the groups array out of the envelope's known nesting locations */
@@ -249,6 +402,8 @@ export function narrowAntigravityQuota(raw: unknown): { groups: unknown[] } | nu
           buckets: buckets.flatMap((bucket) => {
             if (!isRecord(bucket)) return []
             const kept: Record<string, unknown> = {}
+            // A per-model bucket's displayName is what names its row
+            if (isModelBucket(bucket) && typeof bucket.displayName === 'string') kept.displayName = bucket.displayName
             for (const key of ['bucketId', 'window', 'resetTime', 'description']) {
               if (typeof bucket[key] === 'string') kept[key] = bucket[key]
             }

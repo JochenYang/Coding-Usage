@@ -19,8 +19,13 @@ import type { QuotaOutcome } from './subscription-quotas'
  * is only where its login lives and whether it is still installed:
  *
  * - **IDE**: its own SQLite store (`state.vscdb`), decoded below.
- * - **App and CLI**: one entry in the system keyring, which the two share —
- *   whichever signs in overwrites it (`readKeyring`).
+ * - **App and CLI**: an entry each in the system keyring (`readKeyring`). The
+ *   app has written under `antigravity-unified` since 2.42 and under the
+ *   CLI's name before that. Each card starts with its own client's login and
+ *   tries the next Antigravity login on the machine only when that one is
+ *   missing or has no plan behind it (see `loginSources`) — the 2.42 app's
+ *   keyring login is one Cloud Code gives no project to, so the app card ends
+ *   on the store, the login the app's own panel draws on.
  *
  * Two routes reach the same numbers, tried in this order:
  *
@@ -124,7 +129,18 @@ interface RefreshResult {
   rejected: boolean
 }
 
-let cachedClient: OAuthClient | undefined
+/**
+ * The OAuth client each login last refreshed with, keyed by a digest of the
+ * login's refresh token (never the token — same rule as `cachedProject`).
+ *
+ * One slot is not enough: a login can only be refreshed by the client that
+ * issued it, and the app's keyring login and the store's login are issued to
+ * different clients. With one slot the two cards knocked each other's client
+ * out on every refresh and each re-read the binaries to find it again.
+ */
+const clientsByLogin = new Map<string, OAuthClient>()
+/** Re-sign-ins add keys; past this the table starts over rather than grow */
+const CLIENT_TABLE_MAX = 8
 
 const ID_PATTERN = /[0-9]{6,}-[a-z0-9]{6,}\.apps\.googleusercontent\.com/g
 
@@ -389,12 +405,13 @@ async function fetchToken(
  */
 export async function refreshAccessToken(refreshToken: string): Promise<RefreshResult> {
   if (!refreshToken) return { token: null, rejected: false }
+  const login = accountCacheKey(refreshToken)
 
-  const cached = cachedClient
+  const cached = clientsByLogin.get(login)
   if (cached) {
     const res = await fetchToken(cached, refreshToken)
     if (res.ok) return { token: res.accessToken, rejected: false }
-    cachedClient = undefined // stale guess: re-resolve below
+    clientsByLogin.delete(login) // stale guess: re-resolve below
   }
 
   let rejected = false
@@ -402,7 +419,8 @@ export async function refreshAccessToken(refreshToken: string): Promise<RefreshR
   for await (const client of clientCandidates()) {
     const res = await fetchToken(client, refreshToken)
     if (res.ok) {
-      cachedClient = client
+      if (clientsByLogin.size >= CLIENT_TABLE_MAX) clientsByLogin.clear()
+      clientsByLogin.set(login, client)
       return { token: res.accessToken, rejected: false }
     }
     // invalid_grant is ambiguous: a dead token, or a token issued to another
@@ -664,6 +682,17 @@ interface LoadAssistReply {
 }
 
 /**
+ * What `loadCodeAssist` said about the account's Code Assist project.
+ *
+ * `no-project` is the service answering, for this login, with no project to
+ * run the allowance on. Such a login has none of the plan's quota behind it
+ * and the quota summary answers it with a default per-model list instead (see
+ * `fetchWithCredentials`). `unreachable` is no answer from either host, which
+ * says nothing either way.
+ */
+type LoadAssist = { project: string } | { missing: 'unreachable' | 'no-project' }
+
+/**
  * The Code Assist project the account runs on.
  *
  * The IDE asks this once at start-up and names the project on every later
@@ -671,7 +700,7 @@ interface LoadAssistReply {
  * validated against the service's own enum and a wrong spelling is a 400, so it
  * is left out.
  */
-async function loadCodeAssist(accessToken: string, accountKey: string): Promise<ProjectInfo | null> {
+async function loadCodeAssist(accessToken: string, accountKey: string): Promise<LoadAssist> {
   const key = accountCacheKey(accountKey)
   if (cachedProject && cachedProject.key === key && Date.now() - cachedProject.at < PROJECT_TTL_MS) {
     return cachedProject.value
@@ -692,7 +721,7 @@ async function loadCodeAssist(accessToken: string, accountKey: string): Promise<
       if (!res.ok) continue
       const reply = (await res.json()) as LoadAssistReply
       const project = projectId(reply.cloudaicompanionProject)
-      if (!project) return null
+      if (!project) return { missing: 'no-project' }
       const value: ProjectInfo = { project }
       cachedProject = { key, value, at: Date.now() }
       return value
@@ -700,7 +729,7 @@ async function loadCodeAssist(accessToken: string, accountKey: string): Promise<
       // host unreachable: try the next one
     }
   }
-  return null
+  return { missing: 'unreachable' }
 }
 
 /** Whether a quota summary carries a usable pool; empty groups/buckets are a miss */
@@ -863,6 +892,13 @@ export async function fetchViaCloudCode(): Promise<QuotaOutcome> {
  * reports `refresh-failed` when Google rejects the refresh token itself
  * (`invalid_grant`) or `refresh-unavailable` when the probe could not refresh
  * (no client found / network) — the two need different advice.
+ *
+ * `no-plan` is a login the service answers without a project for. The quota
+ * summary then falls back to a default list — every model, all 100%, no reset
+ * time — that describes no plan at all. Verified against the 2.42 app's
+ * keyring login, which is issued to another OAuth client than the one the
+ * app's own panel uses: the panel showed the plan's weekly pool at 0% while
+ * this login's summary said every model was full.
  */
 async function fetchWithCredentials(creds: StoredCredentials | null): Promise<QuotaOutcome> {
   if (!creds) return { available: false, reason: 'no-credentials' }
@@ -880,7 +916,8 @@ async function fetchWithCredentials(creds: StoredCredentials | null): Promise<Qu
   }
 
   const info = await loadCodeAssist(access, creds.refreshToken)
-  const project = info?.project ?? ''
+  if ('missing' in info && info.missing === 'no-project') return { available: false, reason: 'no-plan' }
+  const project = 'project' in info ? info.project : ''
 
   const first = await fetchQuotaSummary(access, project)
   if (first.ok) return { available: true, body: first.body }
@@ -894,7 +931,10 @@ async function fetchWithCredentials(creds: StoredCredentials | null): Promise<Qu
       return { available: false, reason: refreshed.rejected ? 'refresh-failed' : 'refresh-unavailable' }
     }
     const retryInfo = await loadCodeAssist(refreshed.token, creds.refreshToken)
-    const retryProject = retryInfo?.project ?? project
+    if ('missing' in retryInfo && retryInfo.missing === 'no-project') {
+      return { available: false, reason: 'no-plan' }
+    }
+    const retryProject = 'project' in retryInfo ? retryInfo.project : project
     const retry = await fetchQuotaSummary(refreshed.token, retryProject)
     if (retry.ok) return { available: true, body: retry.body }
     const retryModels = await fetchModelQuotas(refreshed.token, retryProject)
@@ -916,16 +956,33 @@ async function fetchWithCredentials(creds: StoredCredentials | null): Promise<Qu
 // ===== the app / CLI login =====
 
 /**
- * go-keyring's address for the login the app and the CLI share: service
- * `gemini`, user `antigravity`. On Windows that pair is the credential's target
- * name (`service:user`, how it appears in Credential Manager); on macOS it is
- * the generic password's service and account; on Linux the attributes
+ * go-keyring's address of the app's and the CLI's logins: service `gemini`
+ * plus a user name. On Windows that pair is the credential's target name
+ * (`service:user`, how it appears in Credential Manager); on macOS it is the
+ * generic password's service and account; on Linux the attributes
  * `secret-tool` looks up. The value is the CLI's own JSON,
  * `{token:{access_token,refresh_token,expiry},auth_method,…}` with `expiry` in
  * RFC 3339 — a much flatter shape than the IDE's protobuf envelope.
  *
+ * Two generations of the app write under different names:
+ *
+ * - `antigravity-unified` — the app since 2.42 (checked against 2.42.0 on
+ *   Windows). Its language server names this user, and the entry carries an
+ *   extra `unified` member next to the token trio. This is where a current
+ *   app's login lives whether the app is running or not — but it is issued to
+ *   another OAuth client than the login the app's own panel draws on (the
+ *   store), and Cloud Code answers it with no project, which is no plan's
+ *   allowance (`fetchWithCredentials`).
+ * - `antigravity` — the CLI (1.5.9) and every app before the rename. The
+ *   2.42 app moves a login it finds here over to its own entry; the CLI is
+ *   left signed out, which the CLI card reports as what it is.
+ *
+ * So each card tries its own client's login first and moves on to the next
+ * Antigravity login on the machine only when that one is not there or has no
+ * plan behind it — see {@link loginSources}.
+ *
  * Read through the platform's own tool, so no native dependency is needed.
- * Only the Windows entry has been checked against a live install; the other
+ * Only the Windows entries have been checked against a live install; the other
  * two follow go-keyring's own source and degrade to "no login" or "unreadable"
  * when the tool or the entry is missing:
  *
@@ -939,14 +996,50 @@ async function fetchWithCredentials(creds: StoredCredentials | null): Promise<Qu
  * - **Linux**: the secret service stores the value as it is, no wrapper.
  */
 const KEYRING_SERVICE = 'gemini'
-const KEYRING_USER = 'antigravity'
+/** The CLI's entry, and the app's before 2.42 */
+const KEYRING_USER_CLI = 'antigravity'
+/** The app's entry since 2.42 */
+const KEYRING_USER_APP = 'antigravity-unified'
+
+/**
+ * The two keyring user names this probe may ever read. A literal union rather
+ * than `string`: the name is interpolated into a PowerShell script and into
+ * command lines, so the type is what holds it to these two values — nothing
+ * from the IPC argument, the environment or the machine can reach it.
+ */
+type KeyringUser = typeof KEYRING_USER_APP | typeof KEYRING_USER_CLI
+
+/** One Antigravity login on this machine: the store, or a keyring entry */
+type LoginSource = 'store' | KeyringUser
+
+/**
+ * The logins a card reads, its own client's first. Only "not there" and "no
+ * plan behind it" move the search on — see {@link loginQuota}.
+ */
+function loginSources(flavour: AntigravityFlavour): LoginSource[] {
+  switch (flavour) {
+    case 'ide':
+      return ['store']
+    // The 2.42 app's keyring login is issued to a client Cloud Code gives no
+    // project to, while the app's own panel draws on the store's login: the
+    // store comes before the CLI's older entry, so a CLI login on another
+    // account cannot take the app card's reading.
+    case 'app':
+      return [KEYRING_USER_APP, 'store', KEYRING_USER_CLI]
+    // The CLI card reads the CLI's entry alone: the app's allowance must not
+    // pass for the CLI's login.
+    case 'cli':
+      return [KEYRING_USER_CLI]
+  }
+}
 
 /**
  * `CredReadW` through a P/Invoke, printing the blob as base64. Passed as an
  * encoded command, so nothing is written to disk and no quoting applies.
  * Exit 3 = the entry is not there (ERROR_NOT_FOUND); any other failure is 2.
  */
-const KEYRING_PS1 = String.raw`
+function keyringScript(user: KeyringUser): string {
+  return String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace Win32 -Name Cred -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -985,7 +1078,7 @@ public static byte[] ReadBlob(string target) {
 }
 '@
 try {
-  $bytes = [Win32.Cred]::ReadBlob('${KEYRING_SERVICE}:${KEYRING_USER}')
+  $bytes = [Win32.Cred]::ReadBlob('${KEYRING_SERVICE}:${user}')
   [Console]::OutputEncoding = [Text.Encoding]::UTF8
   [Console]::WriteLine([Convert]::ToBase64String($bytes))
   exit 0
@@ -995,6 +1088,7 @@ catch {
   exit 2
 }
 `
+}
 
 /** Exit status of a failed child process; 0 when it did not get that far */
 function exitCode(error: unknown): number {
@@ -1014,18 +1108,18 @@ const HELPER_PROCESS = {
   maxBuffer: 1024 * 1024,
 } as const
 
-/** What reading the shared keyring entry came to */
+/** What reading a keyring entry came to */
 export type KeyringRead =
   | { ok: true; text: string }
   | { ok: false; reason: 'no-credentials' | 'keyring-unavailable' }
 
 /**
- * The shared keyring entry, as text. Never throws: a missing tool, a locked
- * keyring or a platform without one is `keyring-unavailable`, an entry that is
- * simply not there is `no-credentials` — the card's advice differs ("sign in"
- * is only right for the latter).
+ * One keyring entry, as text. Never throws: a missing tool, a locked keyring
+ * or a platform without one is `keyring-unavailable`, an entry that is simply
+ * not there is `no-credentials` — the card's advice differs ("sign in" is only
+ * right for the latter).
  */
-async function readKeyring(platform: NodeJS.Platform): Promise<KeyringRead> {
+async function readKeyring(platform: NodeJS.Platform, user: KeyringUser): Promise<KeyringRead> {
   const unavailable: KeyringRead = { ok: false, reason: 'keyring-unavailable' }
   if (platform === 'win32') {
     try {
@@ -1035,7 +1129,7 @@ async function readKeyring(platform: NodeJS.Platform): Promise<KeyringRead> {
           '-NoProfile',
           '-NonInteractive',
           '-EncodedCommand',
-          Buffer.from(KEYRING_PS1, 'utf16le').toString('base64'),
+          Buffer.from(keyringScript(user), 'utf16le').toString('base64'),
         ],
         HELPER_PROCESS,
       )
@@ -1049,7 +1143,7 @@ async function readKeyring(platform: NodeJS.Platform): Promise<KeyringRead> {
     try {
       const { stdout } = await execFileP(
         'security',
-        ['find-generic-password', '-s', KEYRING_SERVICE, '-a', KEYRING_USER, '-w'],
+        ['find-generic-password', '-s', KEYRING_SERVICE, '-a', user, '-w'],
         HELPER_PROCESS,
       )
       const text = stdout.trim()
@@ -1063,7 +1157,7 @@ async function readKeyring(platform: NodeJS.Platform): Promise<KeyringRead> {
     try {
       const { stdout } = await execFileP(
         'secret-tool',
-        ['lookup', 'service', KEYRING_SERVICE, 'username', KEYRING_USER],
+        ['lookup', 'service', KEYRING_SERVICE, 'username', user],
         HELPER_PROCESS,
       )
       const text = stdout.trim()
@@ -1141,20 +1235,23 @@ export interface AntigravityProbeDeps {
    * asked, which must not read as "nothing is installed".
    */
   installedPrograms?: () => Promise<string[] | null>
-  /** Reads the keyring entry the app and the CLI share */
-  readKeyring?: () => Promise<KeyringRead>
+  /**
+   * Reads one keyring entry by its user name (see `loginSources`). Injected
+   * by tests so they never touch the real one.
+   */
+  readKeyring?: (user: KeyringUser) => Promise<KeyringRead>
 }
 
 /**
- * Route for the app and the CLI: the shared keyring login, then Cloud Code.
- * There is no loopback fallback here — unlike the IDE, neither client keeps a
- * service running that this probe could ask.
+ * Route for the app and the CLI: a keyring login, then Cloud Code. There is
+ * no loopback fallback here — unlike the IDE, neither client keeps a service
+ * running that this probe could ask.
  */
-async function fetchViaKeyring(deps: AntigravityProbeDeps): Promise<QuotaOutcome> {
-  const read = deps.readKeyring ?? ((): Promise<KeyringRead> => readKeyring(deps.platform ?? process.platform))
+async function fetchViaKeyring(deps: AntigravityProbeDeps, user: KeyringUser): Promise<QuotaOutcome> {
+  const read = deps.readKeyring ?? ((name: KeyringUser): Promise<KeyringRead> => readKeyring(deps.platform ?? process.platform, name))
   let entry: KeyringRead
   try {
-    entry = await read()
+    entry = await read(user)
   } catch {
     return { available: false, reason: 'keyring-unavailable' }
   }
@@ -1183,33 +1280,74 @@ async function narrowed(outcome: Promise<QuotaOutcome>): Promise<QuotaOutcome> {
 }
 
 /**
- * One shared login is one probe for both cards. A result is reused while it is
- * in flight and for a short moment after it settles: the second card arrives a
- * few file checks behind the first, and whether it lands inside or after the
- * first's flight must not decide whether the keyring is read twice. The linger
+ * One login is one probe, however many cards read it. A result is reused while
+ * it is in flight and for a short moment after it settles: the second card
+ * arrives a few file checks behind the first, and whether it lands inside or
+ * after the first's flight must not decide whether the login is read twice.
+ * The reuse is per login, not per probe: cards that land on different logins
+ * make a request each, and they share one only where they land on the same
+ * (the app card falls back to the store, which the IDE card reads). The linger
  * is deliberately short — a longer one would stand between a user who has just
  * signed in and the refresh they click next. How long a result is reused after
  * that is the caller's (main.ts) cache's decision.
  */
-const KEYRING_LINGER_MS = 3_000
-let keyringShared: { settledAt: number; result: Promise<QuotaOutcome> } | null = null
+const LOGIN_LINGER_MS = 3_000
+const loginShared = new Map<LoginSource, { settledAt: number; result: Promise<QuotaOutcome> }>()
 
-function keyringQuota(deps: AntigravityProbeDeps): Promise<QuotaOutcome> {
+function sharedProbe(source: LoginSource, probe: () => Promise<QuotaOutcome>): Promise<QuotaOutcome> {
   // `settledAt` is Infinity while the probe is in flight: the age below is
-  // then negative, so an entry in flight always counts as fresh.
-  if (keyringShared && Date.now() - keyringShared.settledAt < KEYRING_LINGER_MS) {
-    return keyringShared.result
-  }
+  // then negative, so a login in flight always counts as fresh.
+  const hit = loginShared.get(source)
+  if (hit && Date.now() - hit.settledAt < LOGIN_LINGER_MS) return hit.result
   const entry: { settledAt: number; result: Promise<QuotaOutcome> } = {
     settledAt: Number.POSITIVE_INFINITY,
-    result: Promise.resolve({ available: false, reason: 'keyring-unavailable' }),
+    result: Promise.resolve({ available: false, reason: 'no-credentials' }),
   }
-  // fetchViaKeyring never rejects, so neither does this promise.
-  entry.result = fetchViaKeyring(deps).finally(() => {
+  entry.result = probe().finally(() => {
     entry.settledAt = Date.now()
   })
-  keyringShared = entry
+  loginShared.set(source, entry)
   return entry.result
+}
+
+/** The allowance behind one login: the store's, or a keyring entry's */
+function loginProbe(source: LoginSource, deps: AntigravityProbeDeps): Promise<QuotaOutcome> {
+  return sharedProbe(source, () =>
+    source === 'store' ? narrowed(fetchViaCloudCode()) : fetchViaKeyring(deps, source),
+  )
+}
+
+/**
+ * Failures that describe this login alone, and send the card to the next one.
+ * A refresh that did not go through is among them: the token it tried is that
+ * login's, and another login on the machine may still answer.
+ */
+const MOVES_ON: ReadonlySet<string> = new Set([
+  'no-credentials',
+  'no-plan',
+  'refresh-failed',
+  'refresh-unavailable',
+])
+
+/**
+ * The allowance behind the first login on this machine that has one. The
+ * card's own client's login is the answer unless it is simply not there, or is
+ * there with no plan behind it; only then is the next tried. A keyring that
+ * could not be read, an entry this build cannot parse, or a login Google
+ * refuses to refresh is reported as what it is — another login read in its
+ * place would put one client's state forward as another's and hide the reason.
+ * When every login fell short, a login without a plan is the finding worth
+ * reporting over one that is merely missing.
+ */
+async function loginQuota(flavour: 'app' | 'cli', deps: AntigravityProbeDeps): Promise<QuotaOutcome> {
+  let outcome: QuotaOutcome = { available: false, reason: 'no-credentials' }
+  let withoutPlan: QuotaOutcome | undefined
+  for (const source of loginSources(flavour)) {
+    outcome = await loginProbe(source, deps)
+    if (outcome.available || !MOVES_ON.has(outcome.reason ?? '')) return outcome
+    if (outcome.reason === 'no-plan') withoutPlan ??= outcome
+  }
+  return withoutPlan ?? outcome
 }
 
 /** `--flag value` from a command line */
@@ -1477,8 +1615,8 @@ function cachedInstall(
  * running, so the card keeps working with the IDE closed — and falls back to
  * the loopback service for the cases Cloud Code cannot serve: a store the IDE
  * has not written yet, or a rejected refresh token that the running IDE
- * happens to hold a fresher copy of. The app and the CLI have only the shared
- * keyring login.
+ * happens to hold a fresher copy of. The app and the CLI go through the
+ * logins of {@link loginSources}, their own client's first.
  *
  * `installed` rides along so a card can say when it is reading the login an
  * uninstall left behind. The body is the quota JSON cut down to what the
@@ -1490,9 +1628,9 @@ export async function fetchAntigravityUsage(
   deps: AntigravityProbeDeps = {},
 ): Promise<QuotaOutcome> {
   const installed = await cachedInstall(flavour, deps)
-  if (flavour !== 'ide') return { ...(await keyringQuota(deps)), installed }
+  if (flavour !== 'ide') return { ...(await loginQuota(flavour, deps)), installed }
 
-  const remote = await narrowed(fetchViaCloudCode())
+  const remote = await loginProbe('store', deps)
   if (remote.available) return { ...remote, installed }
 
   const local = await narrowed(fetchViaLanguageServer())

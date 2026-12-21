@@ -10,8 +10,8 @@ import { summarizeTraeQuota } from './trae-quota'
 import { KIMI_WINDOW_LABELS, summarizeKimiQuota } from './kimi-quota'
 import {
   ANTIGRAVITY_FLAVOURS,
-  ANTIGRAVITY_GROUP_LABELS,
-  ANTIGRAVITY_WINDOW_LABELS,
+  antigravityBucketLabel,
+  antigravityGroupLabel,
   summarizeAntigravityQuota,
 } from './antigravity-quota'
 import { summarizeCursorQuota, summarizeCopilotQuota } from './local-plan-quota'
@@ -170,10 +170,11 @@ function agentName(key: string): string {
 }
 
 /**
- * The Antigravity allowance is one pool seen through three clients, so the
- * three snapshot slots hold the same windows. One source is raised from the
- * freshest available slot among the ENABLED cards — a disabled card must not
- * speak (its slot may even be another account: the IDE keeps its own login).
+ * The Antigravity allowance is one pool seen through up to three clients, so
+ * the cards raise one source. It is taken from the freshest available slot
+ * among the ENABLED cards — a disabled card must not speak (each client keeps
+ * its own login — the IDE in a store of its own, the app and the CLI in two
+ * keyring entries — so another slot may be another account).
  */
 function antigravitySource(
   snapshot: QuotaSnapshotLike,
@@ -194,7 +195,7 @@ function antigravitySource(
   const metrics: UsageMetric[] = []
   for (const group of vm.groups) {
     for (const bucket of group.buckets) {
-      const label = `${ANTIGRAVITY_GROUP_LABELS[group.id](t)} · ${ANTIGRAVITY_WINDOW_LABELS[bucket.window](t)}`
+      const label = `${antigravityGroupLabel(group, t)} · ${antigravityBucketLabel(bucket, t)}`
       // The service reports what is LEFT; the engine and every other card
       // speak in used percentages.
       metrics.push(percentMetric(`${group.id}.${bucket.id}`, label, 100 - bucket.remainingPct, bucket.resetsAt))

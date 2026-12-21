@@ -25,17 +25,22 @@ vi.mock('node:os', async (importOriginal) => {
 // running the tests and would answer differently whenever a real language
 // server happens to run there; and the keyring reader must be testable
 // without touching the real one. A test queues what the next helper answers;
-// an empty queue means the tool is not installed.
-const child = vi.hoisted(() => ({ queue: [] as Array<{ exit: number; stdout?: string; stderr?: string }> }))
+// an empty queue means the tool is not installed. Every call is recorded so a
+// test can check which credential a helper was asked to read.
+const child = vi.hoisted(() => ({
+  queue: [] as Array<{ exit: number; stdout?: string; stderr?: string }>,
+  calls: [] as Array<{ file: string; args: readonly string[] }>,
+}))
 
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util')
   const execFile = (
-    _file: string,
-    _args: readonly string[],
+    file: string,
+    args: readonly string[],
     _options: unknown,
     callback: (error: Error | null, stdout?: string, stderr?: string) => void,
   ): unknown => {
+    child.calls.push({ file, args })
     const next = child.queue.shift()
     if (!next) {
       callback(Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
@@ -161,6 +166,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   child.queue.length = 0
+  child.calls.length = 0
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
@@ -262,6 +268,175 @@ describe('refreshAccessToken', () => {
     expect(await refreshAccessToken('fake-refresh')).toEqual({ token: null, rejected: false })
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('keeps the OAuth client of each login apart, so two logins do not knock each other’s out', async () => {
+    // Regression: the app's keyring login and the store's login are issued to
+    // different clients. One cached client meant each refresh invalidated the
+    // other's, and both re-read the binaries to find theirs again every time.
+    await put(bundlePath(), bundleWith([PAIR_A, PAIR_B]))
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit): Promise<Response> => {
+        if (url !== 'https://oauth2.googleapis.com/token') return new Response('{}', { status: 200 })
+        calls += 1
+        const body = new URLSearchParams(String(init?.body))
+        const issuedTo = (client: { id: string }, token: string): boolean =>
+          body.get('client_id') === client.id && body.get('refresh_token') === token
+        const ok = issuedTo(PAIR_A, 'refresh-a') || issuedTo(PAIR_B, 'refresh-b')
+        return new Response(JSON.stringify(ok ? { access_token: 'token' } : { error: 'unauthorized_client' }), {
+          status: ok ? 200 : 401,
+        })
+      }),
+    )
+    const { refreshAccessToken } = await loadModule()
+    const rounds: number[] = []
+    for (const token of ['refresh-a', 'refresh-b', 'refresh-a', 'refresh-b']) {
+      const before = calls
+      expect((await refreshAccessToken(token)).token).toBe('token')
+      rounds.push(calls - before)
+    }
+    // The second login has to look past the first's client once; after that
+    // both find theirs remembered
+    expect(rounds).toEqual([1, 2, 1, 1])
+  })
+})
+
+describe('a login the service gives no project to', () => {
+  // Regression: the 2.42 app's keyring login is issued to an OAuth client that
+  // Cloud Code answers without a project. The quota summary then falls back to
+  // a default list — every model, all 100% — while the app's own panel showed
+  // the plan's weekly pool at 0%. The card showed the list as if it were the plan.
+  const noProject = {
+    allowedTiers: [{ id: 'standard-tier', name: 'Antigravity', userDefinedCloudaicompanionProject: true }],
+    ineligibleTiers: [{ tierId: 'free-tier', tierName: 'Antigravity', reasonCode: 'GOOGLE_TOS_NOT_SUPPORTED_BY_CLIENT' }],
+    isWorkspaceUser: false,
+  }
+
+  /** Cloud Code answered in full, except that the logins whose access tokens are named get no project */
+  function stubProjectless(tokens: string[]) {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit): Promise<Response> => {
+      const bearer = (init?.headers as Record<string, string> | undefined)?.Authorization?.replace(/^Bearer /, '') ?? ''
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'refreshed-access' }), { status: 200 })
+      }
+      if (url.endsWith(':loadCodeAssist')) {
+        return new Response(JSON.stringify(tokens.includes(bearer) ? noProject : { cloudaicompanionProject: 'test-project' }), {
+          status: 200,
+        })
+      }
+      if (url.endsWith(':retrieveUserQuotaSummary')) {
+        return new Response(
+          JSON.stringify({ groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.5 }] }] }),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('is reported as having no plan, and no quota is asked for it', async () => {
+    // An expired stored token, so the request goes out with the refreshed one
+    await putStore(Math.floor(Date.now() / 1000) - 3600)
+    await put(bundlePath(), bundleWith([PAIR_A]))
+    const fetchMock = stubProjectless(['refreshed-access'])
+    const { fetchAntigravityUsage } = await loadModule()
+    expect(await fetchAntigravityUsage('ide', offlineDeps())).toMatchObject({ available: false, reason: 'no-plan' })
+    expect(quotaAuthorizations(fetchMock)).toEqual([])
+  })
+
+  it('is not called "no plan" when loadCodeAssist simply did not answer', async () => {
+    await putStore(Math.floor(Date.now() / 1000) + 3600)
+    const fetchMock = vi.fn(async (url: string): Promise<Response> => {
+      if (url.endsWith(':loadCodeAssist')) throw new Error('offline')
+      return new Response(
+        url.endsWith(':retrieveUserQuotaSummary')
+          ? JSON.stringify({ groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.5 }] }] })
+          : '{}',
+        { status: 200 },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { fetchAntigravityUsage } = await loadModule()
+    expect(await fetchAntigravityUsage('ide', offlineDeps())).toMatchObject({ available: true })
+    expect(quotaAuthorizations(fetchMock)).toHaveLength(1)
+  })
+
+  it('moves the app card on from such a keyring login to the login its panel draws on', async () => {
+    await putStore(Math.floor(Date.now() / 1000) + 3600)
+    const fetchMock = stubProjectless(['keyring-access'])
+    const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': keyringLogin(HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    const outcome = await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))
+    expect(outcome.available).toBe(true)
+    // The store comes before the CLI's entry: a CLI login on another account
+    // cannot take the app card's reading
+    expect(usersAsked(readKeyring)).toEqual(['antigravity-unified'])
+    expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer fake-access'])
+  })
+
+  it('moves the app card on when its own keyring login cannot be refreshed', async () => {
+    // A leftover keyring login whose refresh token is dead must not hide the
+    // store login the app panel draws on
+    await putStore(Math.floor(Date.now() / 1000) + 3600)
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit): Promise<Response> => {
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 })
+      }
+      if (url.endsWith(':loadCodeAssist')) {
+        return new Response(JSON.stringify({ cloudaicompanionProject: 'test-project' }), { status: 200 })
+      }
+      if (url.endsWith(':retrieveUserQuotaSummary')) {
+        const bearer = (init?.headers as Record<string, string> | undefined)?.Authorization
+        return new Response(
+          JSON.stringify({
+            groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.5 }] }],
+            ...(bearer === 'Bearer fake-access' ? {} : { marker: 'keyring-route' }),
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await put(bundlePath(), bundleWith([PAIR_A]))
+    const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': keyringLogin(-HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    const outcome = await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))
+    expect(outcome.available).toBe(true)
+    expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer fake-access'])
+  })
+
+  it('is the finding when every login falls short, over a login that is merely missing', async () => {
+    const fetchMock = stubProjectless(['keyring-access'])
+    const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': keyringLogin(HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    expect(await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))).toMatchObject({ available: false, reason: 'no-plan' })
+    expect(quotaAuthorizations(fetchMock)).toEqual([])
+  })
+
+  it('does not stop a keyring that cannot be read from being reported as that', async () => {
+    await putStore(Math.floor(Date.now() / 1000) + 3600)
+    stubCloudCode()
+    const readKeyring = async (): Promise<KeyringRead> => {
+      throw new Error('keyring locked')
+    }
+    const { fetchAntigravityUsage } = await loadModule()
+    expect(await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))).toMatchObject({ available: false, reason: 'keyring-unavailable' })
+  })
+
+  it('shares one read of the store between the IDE card and an app card that fell back to it', async () => {
+    await putStore(Math.floor(Date.now() / 1000) + 3600)
+    const fetchMock = stubProjectless(['keyring-access'])
+    const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': keyringLogin(HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    const deps = offlineDeps({ readKeyring })
+    const [ide, app] = await Promise.all([fetchAntigravityUsage('ide', deps), fetchAntigravityUsage('app', deps)])
+    expect([ide.available, app.available]).toEqual([true, true])
+    expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer fake-access'])
+  })
 })
 
 describe('fetchViaCloudCode reasons', () => {
@@ -313,7 +488,7 @@ describe('clientCandidates from a Go binary', () => {
   })
 })
 
-// ===== the app and the CLI: the shared keyring login =====
+// ===== the app and the CLI: a keyring login each =====
 
 const HOUR_MS = 60 * 60_000
 
@@ -346,6 +521,29 @@ const keyringBlob = (validForMs: number, access: string): string =>
   ).toString('base64')
 
 const NO_LOGIN: () => Promise<KeyringRead> = async () => ({ ok: false, reason: 'no-credentials' })
+
+/** A keyring that answers by entry name; a name it does not know has no login */
+function keyringByUser(logins: Record<string, () => Promise<KeyringRead>>): (user: string) => Promise<KeyringRead> {
+  return async (user) => (logins[user] ?? NO_LOGIN)()
+}
+
+/** The entry each injected read asked for, in order */
+function usersAsked(readKeyring: ReturnType<typeof vi.fn<(user: string) => Promise<KeyringRead>>>): string[] {
+  return readKeyring.mock.calls.map(([user]) => user)
+}
+
+/**
+ * The Windows credential each helper was asked to read, in order, decoded
+ * from the encoded command the reader passes PowerShell.
+ */
+function credentialTargetsAsked(): string[] {
+  return child.calls
+    .filter((call) => call.file === 'powershell')
+    .map((call) => {
+      const encoded = call.args[call.args.indexOf('-EncodedCommand') + 1]
+      return Buffer.from(encoded, 'base64').toString('utf16le').match(/ReadBlob\('([^']+)'\)/)?.[1] ?? ''
+    })
+}
 
 /** Cloud Code (and the token endpoint) answered in full; returned so a test can inspect the calls */
 function stubCloudCode() {
@@ -388,24 +586,103 @@ function offlineDeps(overrides: Partial<AntigravityProbeDeps> = {}): Antigravity
 }
 
 describe('the app and the CLI cards', () => {
-  it('ask Cloud Code with the shared keyring login', async () => {
+  // Regression: the 2.42 app moved its login from `gemini:antigravity` to
+  // `gemini:antigravity-unified` and took the old entry with it. The app card
+  // read the old name only, so it answered "never signed in" with the app
+  // closed and open alike — the card painted its stored reading, then swapped
+  // it for the sign-in advice on every refresh.
+  it('reads the login the 2.42 app keeps, and no other', async () => {
     const fetchMock = stubCloudCode()
+    const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': keyringLogin(HOUR_MS, 'unified-access') }))
     const { fetchAntigravityUsage } = await loadModule()
-    const outcome = await fetchAntigravityUsage('app', offlineDeps({ readKeyring: keyringLogin(HOUR_MS) }))
+    const outcome = await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))
     expect(outcome.available).toBe(true)
     expect(JSON.parse(outcome.body ?? '{}').groups).toHaveLength(1)
+    expect(usersAsked(readKeyring)).toEqual(['antigravity-unified'])
+    expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer unified-access'])
+  })
+
+  it('falls back to the old entry for an app from before the rename', async () => {
+    const fetchMock = stubCloudCode()
+    const readKeyring = vi.fn(keyringByUser({ antigravity: keyringLogin(HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    const outcome = await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))
+    expect(outcome.available).toBe(true)
+    expect(usersAsked(readKeyring)).toEqual(['antigravity-unified', 'antigravity'])
     expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer keyring-access'])
   })
 
-  it('share one keyring read and one request between the two cards', async () => {
+  it('only a missing entry moves the app card on to the old name', async () => {
+    const run = (unified: () => Promise<KeyringRead>) => {
+      const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': unified, antigravity: keyringLogin(HOUR_MS) }))
+      return loadModule().then(({ fetchAntigravityUsage }) =>
+        fetchAntigravityUsage('app', offlineDeps({ readKeyring })).then((outcome) => ({
+          outcome,
+          asked: usersAsked(readKeyring),
+        })),
+      )
+    }
+    // A keyring that cannot be read says so; the old entry is not read behind it
+    const unreadable = await run(async () => ({ ok: false, reason: 'keyring-unavailable' }))
+    expect(unreadable.outcome).toMatchObject({ available: false, reason: 'keyring-unavailable' })
+    expect(unreadable.asked).toEqual(['antigravity-unified'])
+    // Nor behind an entry this build cannot parse: that is the finding
+    const unparseable = await run(async () => ({ ok: true, text: 'not json' }))
+    expect(unparseable.outcome).toMatchObject({ available: false, reason: 'unreadable-credentials' })
+    expect(unparseable.asked).toEqual(['antigravity-unified'])
+    // A reader that throws is an unreadable keyring, not a crash and not a fallback
+    const thrown = await run(async () => {
+      throw new Error('keyring locked')
+    })
+    expect(thrown.outcome).toMatchObject({ available: false, reason: 'keyring-unavailable' })
+    expect(thrown.asked).toEqual(['antigravity-unified'])
+  })
+
+  it('says "never signed in" for the app only when both its entries are missing', async () => {
+    const readKeyring = vi.fn(NO_LOGIN)
+    const { fetchAntigravityUsage } = await loadModule()
+    const outcome = await fetchAntigravityUsage('app', offlineDeps({ readKeyring }))
+    expect(outcome).toMatchObject({ available: false, reason: 'no-credentials' })
+    expect(usersAsked(readKeyring)).toEqual(['antigravity-unified', 'antigravity'])
+  })
+
+  it('each asks Cloud Code with the login its own client keeps', async () => {
     const fetchMock = stubCloudCode()
-    const readKeyring = vi.fn(keyringLogin(HOUR_MS))
+    const readKeyring = vi.fn(
+      keyringByUser({
+        'antigravity-unified': keyringLogin(HOUR_MS, 'app-access', 'app-refresh'),
+        antigravity: keyringLogin(HOUR_MS, 'cli-access', 'cli-refresh'),
+      }),
+    )
     const { fetchAntigravityUsage } = await loadModule()
     const deps = offlineDeps({ readKeyring })
     const [app, cli] = await Promise.all([fetchAntigravityUsage('app', deps), fetchAntigravityUsage('cli', deps)])
     expect([app.available, cli.available]).toEqual([true, true])
-    expect(readKeyring).toHaveBeenCalledTimes(1)
+    // Which card asks first is not fixed; which entries were asked for is
+    expect(usersAsked(readKeyring).sort()).toEqual(['antigravity', 'antigravity-unified'])
+    expect(quotaAuthorizations(fetchMock).sort()).toEqual(['Bearer app-access', 'Bearer cli-access'])
+  })
+
+  it('share one keyring read and one request where both land on the same entry', async () => {
+    // An app from before the rename keeps the CLI's entry: the second card
+    // must not read it again, whether it lands inside or after the first's flight
+    const fetchMock = stubCloudCode()
+    const readKeyring = vi.fn(keyringByUser({ antigravity: keyringLogin(HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    const deps = offlineDeps({ readKeyring })
+    const [app, cli] = await Promise.all([fetchAntigravityUsage('app', deps), fetchAntigravityUsage('cli', deps)])
+    expect([app.available, cli.available]).toEqual([true, true])
+    expect(usersAsked(readKeyring).sort()).toEqual(['antigravity', 'antigravity-unified'])
     expect(quotaAuthorizations(fetchMock)).toHaveLength(1)
+  })
+
+  it('the CLI card reads no entry but the CLI’s own', async () => {
+    const readKeyring = vi.fn(keyringByUser({ 'antigravity-unified': keyringLogin(HOUR_MS) }))
+    const { fetchAntigravityUsage } = await loadModule()
+    // The app is signed in and the CLI is not: that is the CLI card's answer
+    const outcome = await fetchAntigravityUsage('cli', offlineDeps({ readKeyring }))
+    expect(outcome).toMatchObject({ available: false, reason: 'no-credentials' })
+    expect(usersAsked(readKeyring)).toEqual(['antigravity'])
   })
 
   it('refresh an expired keyring token through the OAuth client of the installed binary', async () => {
@@ -591,13 +868,29 @@ describe('the keyring, read through each platform’s own tool', () => {
     const outcome = await probeKeyring('app', 'win32')
     expect(outcome.available).toBe(true)
     expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer windows-access'])
+    expect(credentialTargetsAsked()).toEqual(['gemini:antigravity-unified'])
   })
 
   it('Windows: a missing entry is "never signed in", any other failure is not', async () => {
-    child.queue.push({ exit: 3 })
+    // The app card asks for its own entry, then the old one: both missing is
+    // "never signed in"
+    child.queue.push({ exit: 3 }, { exit: 3 })
     expect(await probeKeyring('app', 'win32')).toMatchObject({ available: false, reason: 'no-credentials' })
+    expect(credentialTargetsAsked()).toEqual(['gemini:antigravity-unified', 'gemini:antigravity'])
+    // A keyring that cannot be asked is not "signed out", and the old entry
+    // is not read behind it
+    child.calls.length = 0
     child.queue.push({ exit: 2, stderr: 'Add-Type : the assembly could not be loaded' })
     expect(await probeKeyring('app', 'win32')).toMatchObject({ available: false, reason: 'keyring-unavailable' })
+    expect(credentialTargetsAsked()).toEqual(['gemini:antigravity-unified'])
+  })
+
+  it('Windows: the CLI is asked for under the old name alone', async () => {
+    child.queue.push({ exit: 0, stdout: `${keyringBlob(HOUR_MS, 'cli-access')}\n` })
+    const fetchMock = stubCloudCode()
+    expect(await probeKeyring('cli', 'win32')).toMatchObject({ available: true })
+    expect(credentialTargetsAsked()).toEqual(['gemini:antigravity'])
+    expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer cli-access'])
   })
 
   it('macOS: takes go-keyring’s wrapper off what `security` prints', async () => {
@@ -616,6 +909,14 @@ describe('the keyring, read through each platform’s own tool', () => {
     }
   })
 
+  it('macOS: each card asks for the keychain item under its own account', async () => {
+    child.queue.push({ exit: 0, stdout: `${loginJson('mac-access')}\n` })
+    stubCloudCode()
+    expect(await probeKeyring('app', 'darwin')).toMatchObject({ available: true })
+    const args = child.calls.find((call) => call.file === 'security')?.args ?? []
+    expect(args[args.indexOf('-a') + 1]).toBe('antigravity-unified')
+  })
+
   it('macOS: an item that is not in the keychain is "never signed in"', async () => {
     child.queue.push({ exit: 44 })
     expect(await probeKeyring('cli', 'darwin')).toMatchObject({ available: false, reason: 'no-credentials' })
@@ -629,6 +930,14 @@ describe('the keyring, read through each platform’s own tool', () => {
     const outcome = await probeKeyring('cli', 'linux')
     expect(outcome.available).toBe(true)
     expect(quotaAuthorizations(fetchMock)).toEqual(['Bearer linux-access'])
+  })
+
+  it('Linux: the app is looked up under its own user name', async () => {
+    child.queue.push({ exit: 0, stdout: `${loginJson('linux-access')}\n` })
+    stubCloudCode()
+    expect(await probeKeyring('app', 'linux')).toMatchObject({ available: true })
+    const args = child.calls.find((call) => call.file === 'secret-tool')?.args ?? []
+    expect(args[args.indexOf('username') + 1]).toBe('antigravity-unified')
   })
 
   it('Linux: no tool at all is unavailable, no entry is "never signed in"', async () => {

@@ -735,6 +735,7 @@ export const zhCN: Dict = {
     subtitle: '订阅额度 · 剩余额度',
     groupGemini: 'Gemini 模型',
     groupThirdParty: 'Claude 与 GPT 模型',
+    groupModels: '全部模型',
     groupOther: '其他模型',
     // These rows are REMAINING, unlike the used-percentage rows on the other
     // subscription cards, so the wording says so explicitly.
@@ -746,6 +747,8 @@ export const zhCN: Dict = {
     notInstalled: '未安装',
     needsLogin: (client: string) =>
       `未检测到本机 ${client} 的登录。请先在 ${client} 里登录一次，之后不必保持打开，本卡片仍会刷新。`,
+    noPlan: (client: string) =>
+      `检测到本机 ${client} 的登录，但它名下没有可用的 Antigravity 套餐额度。请打开 ${client} 确认套餐状态；若持续如此，请在 ${client} 里重新登录一次。`,
     staleHandshake: '登录凭据已失效或被拒绝。请在 Antigravity 中重新登录一次后重试。',
     refreshUnavailable:
       '无法刷新登录凭据（未找到 Antigravity 客户端、读不到系统中保存的登录、刷新服务不可达等），登录本身可能仍有效。请确认 Antigravity 已安装并稍后重试；若持续出现，请更新本应用。',
