@@ -94,16 +94,18 @@ function findAlert(items: AlertItem[], id = ALERT_ID): AlertItem | undefined {
 
 describe('deriveAlerts retention (lastSeenAt semantics)', () => {
   it('re-stamps lastSeenAt on every round the alert stays live and keeps firstSeenAt/read', () => {
-    saveAlerts([storedAlert({ firstSeenAt: NOW - 72 * HOUR, lastSeenAt: NOW - 2 * HOUR, read: true })])
+    saveAlerts([storedAlert({ firstSeenAt: NOW - 3 * HOUR, lastSeenAt: NOW - 2 * HOUR, read: true })])
 
     const merged = deriveAlerts(sections(), results(95))
     const alert = findAlert(merged)
     expect(alert).toBeDefined()
     expect(alert?.resolved).toBeUndefined()
-    expect(alert?.firstSeenAt).toBe(NOW - 72 * HOUR)
+    // A read, still-dangerous row keeps its age while it is inside the day …
+    expect(alert?.firstSeenAt).toBe(NOW - 3 * HOUR)
     expect(alert?.lastSeenAt).toBe(NOW)
     expect(alert?.read).toBe(true)
-    // The metric fields refresh from the current round
+    // … and refreshes its reading from the current round, which is what keeps
+    // it moving forward once it is a day old
     expect(alert?.pct).toBe(95)
   })
 
@@ -152,13 +154,97 @@ describe('deriveAlerts retention (lastSeenAt semantics)', () => {
     expect(findAlert(merged, 'deepseek-0:high-usage:m2')).toBeUndefined()
   })
 
-  it('never ages out an alert that is still live, however old it is', () => {
-    saveAlerts([storedAlert({ firstSeenAt: NOW - 72 * HOUR, lastSeenAt: NOW - 72 * HOUR })])
+  it('never drops an unread alert that is still live, and stops it aging past a day', () => {
+    saveAlerts([storedAlert({ firstSeenAt: NOW - 72 * HOUR, lastSeenAt: NOW - 72 * HOUR, read: false })])
 
     const merged = deriveAlerts(sections(), results(95))
     const alert = findAlert(merged)
     expect(alert?.resolved).toBeUndefined()
     expect(alert?.lastSeenAt).toBe(NOW)
+    // The row is still there, but it no longer enters the list as three days old
+    expect(alert?.firstSeenAt).toBe(NOW)
+  })
+
+  it('keeps a read alert that is still live and still dangerous, moved forward with it', () => {
+    // Read, still 95%: the row has to survive its one-day lifetime — the list
+    // would otherwise forget an exhausted window while it is still exhausted.
+    saveAlerts([storedAlert({ firstSeenAt: NOW - 30 * HOUR, lastSeenAt: NOW - 1 * HOUR, read: true })])
+
+    const merged = deriveAlerts(sections(), results(95))
+    const alert = findAlert(merged)
+    expect(alert).toBeDefined()
+    expect(alert?.read).toBe(true)
+    // Aged past its window: re-dated in place, to the edge of the day rather
+    // than to now — the next round then has nothing to move
+    expect(alert?.firstSeenAt).toBe(NOW - 24 * HOUR + 60_000)
+    // That is live, so the next round has nothing to move
+    saveAlerts(merged)
+    expect(findAlert(deriveAlerts(sections(), results(95)))?.firstSeenAt).toBe(NOW - 24 * HOUR + 60_000)
+  })
+
+  it('lets a read, still-live row keep its age until its last hour', () => {
+    saveAlerts([storedAlert({ firstSeenAt: NOW - 22 * HOUR, lastSeenAt: NOW - HOUR, read: true })])
+
+    const alert = findAlert(deriveAlerts(sections(), results(95)))
+    expect(alert?.firstSeenAt).toBe(NOW - 22 * HOUR)
+  })
+
+  it('drops a read alert once it is a day old and no longer live', () => {
+    saveAlerts([
+      storedAlert({ id: 'deepseek-0:high-usage:m1', firstSeenAt: NOW - 30 * HOUR, lastSeenAt: NOW - 1 * HOUR, read: true }),
+      {
+        ...storedAlert({ firstSeenAt: NOW - 30 * HOUR, lastSeenAt: NOW - 1 * HOUR, read: true }),
+        id: 'deepseek-0:window-reset:m1',
+        kind: 'window-reset',
+        level: 'info',
+        resetsAt: NOW + HOUR,
+      },
+    ])
+
+    const merged = deriveAlerts(sections(), results(50))
+    expect(findAlert(merged)).toBeUndefined()
+    expect(findAlert(merged, 'deepseek-0:window-reset:m1')).toBeUndefined()
+  })
+
+  it('keeps a read row inside the day and lets an unread one stay', () => {
+    saveAlerts([
+      storedAlert({ id: 'deepseek-0:high-usage:m1', firstSeenAt: NOW - 2 * HOUR, lastSeenAt: NOW - 1 * HOUR, read: true }),
+      {
+        ...storedAlert({ firstSeenAt: NOW - 30 * HOUR, lastSeenAt: NOW - 1 * HOUR, read: false }),
+        id: 'deepseek-0:window-reset:m1',
+        kind: 'window-reset',
+        level: 'info',
+        resetsAt: NOW + HOUR,
+      },
+    ])
+
+    const merged = deriveAlerts(sections(), results(50))
+    expect(findAlert(merged)?.resolved).toBe(true)
+    expect(findAlert(merged, 'deepseek-0:window-reset:m1')?.resolved).toBe(true)
+  })
+
+  it('lets a quiet read alert that is still live expire, and re-enters it as new when it returns', () => {
+    // A window-reset hint read two days ago, with the account unreachable since
+    saveAlerts([
+      {
+        ...storedAlert({ firstSeenAt: NOW - 50 * HOUR, lastSeenAt: NOW - 50 * HOUR, read: true }),
+        kind: 'window-reset',
+        level: 'info',
+        resetsAt: NOW + HOUR,
+      },
+    ])
+    for (const status of ['loading', 'error'] as const) {
+      expect(findAlert(deriveAlerts(sections(), results(50, status)))).toBeDefined()
+    }
+
+    // The account answers again and the hint is still live (below the threshold,
+    // a window that resets soon): the row must not come back as a two-day-old
+    // one (and disappear again on the very next round)
+    const metrics: ProviderResult = { status: 'ok', metrics: [{ id: 'm1', label: 'Plan', kind: 'percent', percent: 50, resetsAt: NOW + 5 * 60_000 }] }
+    const merged = deriveAlerts(sections(), { 'deepseek-0': metrics })
+    const alert = findAlert(merged, 'deepseek-0:window-reset:m1')
+    expect(alert).toBeDefined()
+    expect(alert?.firstSeenAt).toBe(NOW)
   })
 
   it('keeps the previous state while the account is loading or errored', () => {

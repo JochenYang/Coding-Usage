@@ -205,7 +205,25 @@ export function renameAlertAccountKeys(renamed: Record<string, string>): boolean
  * AlertItem.lastSeenAt}), so history remains readable, then disappears on the
  * next derive. Active (still-true) alerts never age out regardless of age.
  */
-const RESOLVED_RETENTION_MS = 48 * 60 * 60_000
+export const RESOLVED_RETENTION_MS = 48 * 60 * 60_000
+
+/**
+ * Retention for alerts already read: 24h counting from when the row entered
+ * the list ({@link AlertItem.firstSeenAt}). A periodic window raises a fresh,
+ * unread row every time it resets; the read copy of the previous one would
+ * otherwise stay forever. A read row that is still live and still dangerous
+ * keeps one copy, moved forward with the alert — see {@link liveCopyFirstSeen}.
+ * The row disappears on the first derive after the window, never at the moment
+ * it was marked read.
+ */
+export const READ_RETENTION_MS = 24 * 60 * 60_000
+
+/**
+ * How close to its day a read, still-dangerous row gets before it is re-dated
+ * in place ({@link liveCopyFirstSeen}). Minutes, not hours: the age shown stays
+ * honest and the row does not churn on every round.
+ */
+const KEEP_LIVE_MARGIN_MS = 60_000
 
 /**
  * One alert source outside the provider pipeline. Subscription quota cards
@@ -332,12 +350,15 @@ export function deriveAlerts(
 
   const stored = loadStored()
   const now = Date.now()
+  const existing = new Map(stored.map((s) => [s.id, s]))
   const merged: AlertItem[] = []
   for (const item of live.values()) {
-    const prev = stored.find((s) => s.id === item.id)
+    const prev = existing.get(item.id)
     // lastSeenAt is re-stamped every round the alert is live: the resolved
     // retention window below counts from the LAST time it was seen.
-    merged.push(prev ? { ...item, firstSeenAt: prev.firstSeenAt, lastSeenAt: now, read: prev.read } : { ...item, lastSeenAt: now })
+    merged.push(prev
+      ? { ...item, firstSeenAt: liveCopyFirstSeen(prev, item, now), lastSeenAt: now, read: prev.read }
+      : { ...item, lastSeenAt: now })
   }
   // Resolved history: keep recently-seen alerts that are no longer live
   // (condition cleared) for a bounded window, then let them disappear.
@@ -354,6 +375,10 @@ export function deriveAlerts(
       merged.push(old)
       continue
     }
+    // A read row lives one day. An unread one stays until read or resolved —
+    // a window that keeps resetting without ever recovering, or a balance
+    // that keeps crawling back, would otherwise stack a row per cycle.
+    if (old.read && now - old.firstSeenAt > READ_RETENTION_MS) continue
     // Legacy persisted rows predate lastSeenAt: fall back to firstSeenAt so
     // they keep the pre-existing (firstSeen-based) window until they expire.
     const seenAt = typeof old.lastSeenAt === 'number' ? old.lastSeenAt : old.firstSeenAt
@@ -363,6 +388,37 @@ export function deriveAlerts(
   // Newest first for panel rendering
   merged.sort((a, b) => b.firstSeenAt - a.firstSeenAt)
   return merged
+}
+
+/**
+ * First-seen time the live copy of an alert carries into the next round.
+ *
+ * Normally the stored one: the row's age is what orders the list and what the
+ * read retention counts from. Three cases move it to `now` instead:
+ * - an unread alert that has been live for over a day. Its age is the backlog
+ *   the read retention exists to bound; once old, it re-enters as of now — and
+ *   keeps re-entering as new every day, which is intended: an exhausted window
+ *   is announced again rather than quietly aging.
+ * - a read alert that is still live and still dangerous. Its row would be
+ *   dropped once a day old, and an exhausted window stays live for hours —
+ *   without this, the list would forget an alert that is still true at the
+ *   moment it expired. The quiet info rows (a window that resets soon) expire
+ *   normally.
+ * - the row expired while its account was loading or error, so no derive could
+ *   drop it. When the account answers again, it enters as a new row — a card
+ *   left unreachable for days must not come back as a backlog of days-old rows.
+ */
+function liveCopyFirstSeen(prev: AlertItem, item: AlertItem, now: number): number {
+  // A live row that was read keeps its age until its last minute of the day;
+  // from then on it is re-dated in place, so it never carries exactly the
+  // boundary the drop test compares against and never falls out while its
+  // condition still holds. The retention is the list bound; this is the live
+  // row that must not be forgotten mid-alert.
+  if (prev.read && item.level !== 'info' && now - prev.firstSeenAt > READ_RETENTION_MS - KEEP_LIVE_MARGIN_MS) {
+    return now - (READ_RETENTION_MS - KEEP_LIVE_MARGIN_MS)
+  }
+  if (now - prev.firstSeenAt > READ_RETENTION_MS) return now
+  return prev.firstSeenAt
 }
 
 /**

@@ -614,7 +614,7 @@ export const zhCN: Dict = {
     plansTitle: '套餐计划',
     plansDesc: '所有账号的套餐窗口与余额。',
     alertsCenterTitle: '告警中心',
-    alertsDesc: '额度、窗口与余额告警。',
+    alertsDesc: '额度、窗口与余额告警。已读的告警保留一天，之后自动从列表移除。',
     markAllRead: '全部已读',
     alertResolved: '已恢复',
     filterUnread: '未读',

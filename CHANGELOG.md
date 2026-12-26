@@ -10,6 +10,14 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [Unreleased]
+
+### 中文
+- 优化：告警中心的已读告警保留一天后自动从列表移除，列表不再越叠越长；未读告警不受影响，仍在触发中的高用量/低余额告警到期后原地续期，不会中途消失
+
+### English
+- Improved: read alerts leave the alerts center a day after they entered it, so the list no longer grows without bound; unread alerts are unaffected, and a high-usage or low-balance alert that is still live is renewed in place instead of disappearing mid-alert
+
 ## [v0.12.4] - 2026-12-26
 
 ### 中文

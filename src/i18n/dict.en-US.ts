@@ -641,7 +641,7 @@ export const enUS: Dict = {
     plansTitle: 'Plans',
     plansDesc: 'Plan windows and balances for every account.',
     alertsCenterTitle: 'Alerts',
-    alertsDesc: 'Quota, window and balance alerts.',
+    alertsDesc: 'Quota, window and balance alerts. Read alerts are kept for a day, then leave the list on their own.',
     markAllRead: 'Mark all read',
     alertResolved: 'Resolved',
     filterUnread: 'Unread',

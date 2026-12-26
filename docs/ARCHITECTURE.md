@@ -219,6 +219,13 @@ electron/
    下次探测验证；恢复定时器活在主窗口的渲染进程里，主窗口关闭到托盘期间不会触发；快照 24 小时过期
    按派生轮次与每小时一次的时钟 tick 检查，该 tick 也让 webhook 的「持续未读每 4 小时重推一次」在关闭
    自动刷新时同样成立。
+   **告警留存**（`src/lib/alerts.ts`，localStorage 键 `coding-usage.alerts.v1`）：派生结果与持久化
+   列表按 id 合并，列表增长只由留存规则封顶。已读（`read`）的行从进入列表的 `firstSeenAt` 起保留
+   24 小时，到期后在第一轮派生里直接丢弃——条件仍在也不留；其中已读且仍然危险（`level` 不是
+   `info`、即高用量/低余额）的行在被丢掉之前把 `firstSeenAt` 停在「一天前的最后一分钟」，让它作为
+   live 行继续存在、不再每天重置；已读的 info 行（窗口即将重置）到期即走。未读的行不按时间丢弃，
+   但存活超过一天时以当前时刻重新计龄（`liveCopyFirstSeen`），避免老化成堆的历史行。已解决（`resolved`）
+   的行沿用 48 小时窗口、从 `lastSeenAt` 起算；账号在加载或出错时没有新的读数，保留原状态不做丢弃。
    CodeBuddy / Cindy / DSH / WorkBuddy 目前只有本地用量行、没有额度卡：截至 2026-11 尚未盘点过
    这四家的厂商额度面（区别于 JetBrains / Windsurf 的「有意纯本地」取舍），下轮接入调研从这四家起步。
 3. **本地 Agent 用量**：主进程 `tokscale:scan` 扫描本地会话日志，另按 `electron/main.ts` 的
