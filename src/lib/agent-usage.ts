@@ -43,6 +43,9 @@ import { AGENT_LABELS } from './agent-labels'
  *     second agent home; it is one product but a separate row, read by the same
  *     module
  *     → electron/cindy-usage.ts
+ *   - `nexon`: the personal harness Nexon has no tokscale reader; its
+ *     conversations (`~/.nexon/sessions`, its trash and every named profile)
+ *     are read by the main process → electron/nexon-usage.ts
  * `codebuddy` is the hybrid: tokscale scans the CLI transcripts and the CN
  * IDE store comes from electron/codebuddy-usage.ts, merged with a
  * double-count guard (see electron/main.ts).
@@ -82,6 +85,7 @@ export const AGENT_CLIENTS = [
   'cindy',
   'cindy-global',
   'mcode',
+  'nexon',
 ] as const
 export type AgentClientId = (typeof AGENT_CLIENTS)[number]
 

@@ -24,4 +24,12 @@ describe('displayProviderName', () => {
   it('leaves an id with no separator untouched', () => {
     expect(displayProviderName('littlejochen')).toBe('littlejochen')
   })
+
+  it('drops the hex uniqueness suffix agent config keys carry', () => {
+    expect(displayProviderName('little-jochen-b92e34')).toBe('Little Jochen')
+    expect(displayProviderName('bigmodel-coding-plan-f4f5b6')).toBe('Bigmodel Coding Plan')
+    // A short or non-hex last word is part of the name, not a suffix
+    expect(displayProviderName('opencode-go')).toBe('OpenCode Go')
+    expect(displayProviderName('grok-api2')).toBe('Grok Api2')
+  })
 })

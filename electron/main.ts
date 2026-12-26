@@ -97,6 +97,7 @@ import { readMiniMaxCodeUsage } from './minimax-code-usage'
 import { readAntigravityUsage } from './antigravity-usage'
 import { readCodeBuddyUsage } from './codebuddy-usage'
 import { readCindyUsage } from './cindy-usage'
+import { readNexonUsage } from './nexon-usage'
 import { readQoderUsage } from './qoder-usage'
 import { readTraeLocalUsage } from './trae-local-usage'
 import { reconcileProviderAttribution } from './provider-reconcile'
@@ -519,13 +520,14 @@ function createTray(): void {
 // Scanned through `graph --client`. Mostly mirrors AGENT_CLIENTS in
 // src/lib/agent-usage.ts (which also drives the renderer's labels/icons), with
 // deliberate differences: `mcode` (MiniMax Code), the three Antigravity
-// flavours (`antigravity-ide`, `antigravity`, `antigravity-cli`), `qoder` and
-// `cindy` are absent because tokscale has no reader for them (or
+// flavours (`antigravity-ide`, `antigravity`, `antigravity-cli`), `qoder`,
+// `cindy` and `nexon` are absent because tokscale has no reader for them (or
 // its reader covers a different store) — the main process collects those
 // itself (electron/minimax-code-usage.ts, electron/antigravity-usage.ts,
 // electron/qoder-usage.ts, plus Cindy's Pi sessions via
 // electron/cindy-usage.ts, which reads Cindy's own agent home instead of the
-// `~/.pi` that tokscale's `pi` client scans) and merges the results, so asking
+// `~/.pi` that tokscale's `pi` client scans, and Nexon's conversation journals
+// via electron/nexon-usage.ts) and merges the results, so asking
 // the CLI for those ids would only add an empty payload. `codebuddy` is the
 // hybrid: the CLI scans the CodeBuddy CLI transcripts (~/.codebuddy/projects)
 // while the CN IDE's own store is read by electron/codebuddy-usage.ts. The two
@@ -1122,6 +1124,13 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
     trae: readTraeLocalUsage(homedir(), app.getPath('userData')).then((payload) =>
       payload == null ? null : { client: 'trae', payload, mergeAlways: true },
     ),
+    // Nexon's own home (`~/.nexon`, every named profile and its trash) — a
+    // store tokscale has no reader for. Merged unconditionally for the same
+    // reason as DSH: a tokscale that grew a `nexon` reader one day would read
+    // the same journals, and merging both would count every call twice.
+    nexon: readNexonUsage(homedir()).then((payload) =>
+      payload == null ? null : { client: 'nexon', payload, mergeAlways: true },
+    ),
   }
   const dsh = await heavy.dsh()
   const cindy = await heavy.cindy()
@@ -1135,6 +1144,7 @@ async function scanTokscaleUsage(): Promise<TokScanResult> {
     light.qoder,
     light.qoderGlobal,
     light.trae,
+    light.nexon,
   ]
   const localAgents = (await Promise.all(reads)).filter(
     (entry): entry is LocalAgentPayload => entry !== null,

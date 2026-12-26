@@ -35,4 +35,5 @@ export const AGENT_LABELS: Record<AgentClientId, string> = {
   'antigravity-cli': 'Antigravity CLI',
   cindy: 'Cindy',
   'cindy-global': 'Cindy Global',
+  nexon: 'Nexon',
 }

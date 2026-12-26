@@ -24,6 +24,7 @@ import { cn } from '@/lib/cn'
 import workbuddyLogo from '@/components/logos/workbuddy.png'
 import zcodeLogo from '@/components/logos/zcode.png'
 import cindyLogo from '@/components/logos/cindy.png'
+import nexonLogo from '@/components/logos/nexon.png'
 
 /**
  * Brand marks of the local agents (tokscale clients), shared by every overview
@@ -72,6 +73,8 @@ export const AGENT_ICONS: Partial<Record<AgentClientId, (size: number) => ReactN
   // application, told apart by the row label.
   cindy: (size) => <img src={cindyLogo} style={{ width: size, height: size }} className="rounded" alt="" />,
   'cindy-global': (size) => <img src={cindyLogo} style={{ width: size, height: size }} className="rounded" alt="" />,
+  // Nexon's app icon (the product's own `nexon-app-icon.svg`, rendered at 128px)
+  nexon: (size) => <img src={nexonLogo} style={{ width: size, height: size }} className="rounded" alt="" />,
   // XiaomiMiMo ships no Color variant — its Avatar tile fills the slot
   micode: (size) => <XiaomiMiMo.Avatar size={size} />,
   // Pi Agent's mark is a black glyph with no Color variant either

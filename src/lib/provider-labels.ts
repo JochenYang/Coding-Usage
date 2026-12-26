@@ -63,6 +63,8 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   qoder: 'Qoder',
   // Cindy's own gateway channel (models with no vendor prefix)
   cindy: 'Cindy',
+  // Nexon's own gateway channel (models with no vendor prefix)
+  nexon: 'Nexon',
   'eve-internal': 'EVE (internal)',
 }
 
@@ -75,14 +77,18 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
  * gateway vendor's own name reads (`Little Jochen`), without this table having
  * to learn every vendor a gateway will ever add. An id with nothing to split on
  * is left alone rather than guessed at, so a name is never invented.
+ *
+ * A trailing hex token is the uniqueness suffix an agent-generated config key
+ * carries (`little-jochen-b92e34`, `bigmodel-coding-plan-f4f5b6`); it is part of
+ * the key, not of the name, so it is dropped here — otherwise the distribution
+ * lists the gateway under its id in title case.
  */
 function titleCaseSlug(id: string): string {
   if (!/[-_]/.test(id)) return id
-  return id
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((word) => word[0]!.toUpperCase() + word.slice(1))
-    .join(' ')
+  const words = id.split(/[-_]+/).filter(Boolean)
+  // Six or more hex digits and at least one digit: a suffix, not a word (`go`, `api` stay)
+  while (words.length > 1 && /^(?=.*\d)[0-9a-f]{6,}$/i.test(words[words.length - 1])) words.pop()
+  return words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
 }
 
 /**
