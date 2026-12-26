@@ -121,6 +121,25 @@ npm test           # vitest 单元测试
 - **ForgeCode / Roo Code Cloud / Sourcegraph Cody**：官网与公开渠道均无可核实的套餐额度端点。
 - **Augment**：无套餐余量官方端点；官方 Analytics API 是组织级用量分析，不提供个人套餐余量。
 
+## 新增本地 Agent
+
+tokscale 没有读者的本机 agent，由主进程自己读、给出与 `tokscale graph` 同形的 payload 合并进扫描。
+以 Nexon（`electron/nexon-usage.ts`）为例：
+
+1. 新建 `electron/<agent>-usage.ts`：只读计数（token 数、调用数、模型 / 供应商 id、时间戳），绝不读消息
+   内容；按「扫描期」给每日贡献，`totals.tokens` 必须等于自己 `clients` 之和（渲染层的「未归类」差额靠
+   这一点保持为 0）。没有价格就写 `cost: 0` 交给主进程的价格表；没有时间戳的调用按「到达日」归日，
+   并把该日读数做成当日累计值（历史库对同一天同一 client 取**较大**值，只给增量会被吞掉）。
+2. `electron/main.ts`：import 读取器，放进 `scanTokscaleUsage` 的 `light` / `heavy` 里；tokscale 永远不会
+   报这个 client 时用 `mergeAlways: true`（与 DSH 同理：上游某天加了自己的读者也不能两边都算）。
+3. `src/lib/agent-usage.ts` 的 `AGENT_CLIENTS` 加 id（顺序即表格默认顺序），`src/lib/agent-labels.ts`
+   加显示名；供应商 id 要显示成品牌名时在 `src/lib/provider-labels.ts` 加一行。
+4. 图标：lobehub 有的在 `src/components/overview/agent-brand.tsx` 的 `AGENT_ICONS` 接入；没有的放
+   `src/components/logos/<agent>.png`（正方形、128px 起，取产品自己的图标）再在那里按 `<img>` 接入。
+5. 补 `electron/<agent>-usage.test.ts`：临时目录造存储、断言走 `summarizeScan({ daily: payload })` 真实
+   消费一遍；另写一个一次性脚本按原始记录逐日独立对账（读原始记录的路径不 import 读取器里的逻辑）。
+6. 文档：ARCHITECTURE §3 的 `reads` 路数与模块清单、README 的本地 Agent 段、CHANGELOG。
+
 ## 代码约定
 
 - TypeScript strict，避免 `any`；外部数据（JSON / localStorage / fetch）必须运行时校验或收窄。

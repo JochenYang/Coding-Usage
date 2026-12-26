@@ -10,6 +10,14 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [v0.12.4] - 2026-12-26
+
+### 中文
+- 新增：Nexon 本地用量统计——概览页的 Agent 表格新增 Nexon 一行，读取 `~/.nexon`（或 NEXON_HOME）下每个 profile 的会话记录与回收站，子智能体运行的用量按各自的运行报告计入；旧版 Nexon 没写入模型和供应商的调用，按其自身的用量缓存补齐，补不出的单独标注、不冒充任何供应商
+
+### English
+- New: Nexon local usage — the overview's agent table gains a Nexon row, read from every profile under `~/.nexon` (or `NEXON_HOME`), its trash included and sub-agent runs counted from their own reports; calls an older Nexon wrote without a model or provider are filled in from Nexon's own usage cache, and what that cannot fill is marked instead of attributed to a provider
+
 ## [v0.12.3] - 2026-12-21
 
 ### 中文

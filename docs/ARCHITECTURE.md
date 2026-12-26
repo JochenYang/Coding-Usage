@@ -117,6 +117,11 @@ electron/
                           # `v20` 应用绑定加密不解、不猜。值不出主进程，没有对应的 IPC
   trae-usage.ts / trae-local-usage.ts
                           # Trae CN：登录解密探针 / SQLCipher 本地用量
+  nexon-usage.ts          # Nexon：读 `~/.nexon`（或 NEXON_HOME）的每个 profile——sessions/ 与 trash/ 的
+                          # journal.jsonl（model_call 事件，按 (会话, 日) 折叠）、子智能体运行各自的
+                          # subagents/<run>/log/result.md（自己的 token 账，父 journal 不含）、usage-cache.json
+                          # （旧版调用只缺 model/providerId 的那几天，用缓存的当日行补出通道与模型；缓存也没有的
+                          # 标 `?` 且不进供应商分布）；input 去缓存、cacheRead 单列，输出只取 completionTokens
   codebuddy-usage.ts / qoder-usage.ts / cindy-usage.ts / dsh-usage.ts / workbuddy-aliases.ts
                           # tokscale 覆盖不到或读不可靠的本地用量来源（qoder / cindy 各自分国内、国际两行；
                           # dsh 自己读多帧 zstd 转录（逐帧同步解压——Electron 44 的 Node 24 上流式解压只回首帧且不报错，
@@ -217,8 +222,9 @@ electron/
    CodeBuddy / Cindy / DSH / WorkBuddy 目前只有本地用量行、没有额度卡：截至 2026-11 尚未盘点过
    这四家的厂商额度面（区别于 JetBrains / Windsurf 的「有意纯本地」取舍），下轮接入调研从这四家起步。
 3. **本地 Agent 用量**：主进程 `tokscale:scan` 扫描本地会话日志，另按 `electron/main.ts` 的
-   `reads` 数组直读 8 路本地存储后合并：DSH（原生转录，mergeAlways——`dsh` 不在
-   TOKSCALE_CLIENTS 里）、CodeBuddy CN IDE、Cindy、Trae CN（mergeAlways，与 tokscale 的来源
+   `reads` 数组直读 9 路本地存储后合并：DSH（原生转录，mergeAlways——`dsh` 不在
+   TOKSCALE_CLIENTS 里）、CodeBuddy CN IDE、Cindy、Nexon（mergeAlways，tokscale 没有它的读者）、
+   Trae CN（mergeAlways，与 tokscale 的来源
    不相交）、MiniMax Code、Antigravity 三端、Qoder CN、Qoder global（这四路在 tokscale 已覆盖该
    client 时跳过），聚合在 `src/lib/agent-usage.ts`。**扫描周期与自动刷新同频**：渲染层不另设
    定时器、主进程不缓存结果（只做一轮内的 inflight 去重），用户设 30 秒就是每 30 秒一轮真扫描，
