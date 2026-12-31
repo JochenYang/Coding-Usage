@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { summarizeScan } from '@/lib/agent-usage'
 import { decodeZstdFrames, parseDshTranscript, readDshUsage } from './dsh-usage'
 
@@ -242,6 +242,69 @@ describe('readDshUsage', () => {
     expect(row.today.messages).toBe(2)
     expect(row.models.map((m) => m.model).sort()).toEqual(['auto-deepseek-v4-1-flash'])
     expect(vm.other).toBeNull()
+  })
+
+  it('joins a line split across frames, including inside a multi-byte character', async () => {
+    // Frames are append boundaries, not line boundaries: one JSON line (and even
+    // one UTF-8 sequence) can span two frames. The Chinese text sits in the model
+    // id, which the result carries, so a per-frame (garbled) decode would fail.
+    const line = Buffer.from(
+      jsonl(header(), message({ id: 'm1', seq: 2, input: 30, output: 3, model: 'group/跨帧中文模型' })),
+    )
+    const cut = line.indexOf(Buffer.from('跨')) + 1
+    await writeSession(
+      'p',
+      's',
+      'session.v4.jsonl.zstd',
+      Buffer.concat([zstdCompressSync(line.subarray(0, cut)), zstdCompressSync(line.subarray(cut))]),
+    )
+
+    const vm = summarizeScan({ daily: await readDshUsage(home) })
+    const row = vm.clients.find((c) => c.client === 'dsh')!
+    expect(row.today.tokens).toBe(33)
+    expect(row.today.messages).toBe(1)
+    expect(row.models.map((m) => m.model)).toEqual(['跨帧中文模型'])
+  })
+
+  it('reassembles one long line spread over many frames with no trailing newline', async () => {
+    // A single JSON line crossing hundreds of frames must be joined linearly and
+    // still counted when the file does not end with a newline.
+    const text =
+      JSON.stringify(header()) +
+      '\n' +
+      JSON.stringify({ ...(message({ id: 'm1', seq: 2, input: 40, output: 4 }) as object), note: 'x'.repeat(5000) })
+    const bytes = Buffer.from(text)
+    const frames: Buffer[] = []
+    for (let i = 0; i < bytes.length; i += 7) {
+      frames.push(zstdCompressSync(bytes.subarray(i, Math.min(i + 7, bytes.length))))
+    }
+    await writeSession('p', 's', 'session.v4.jsonl.zstd', Buffer.concat(frames))
+
+    const vm = summarizeScan({ daily: await readDshUsage(home) })
+    const row = vm.clients.find((c) => c.client === 'dsh')!
+    expect(row.today.tokens).toBe(44)
+    expect(row.today.messages).toBe(1)
+  })
+
+  it('yields the thread within one large chunk, not only at chunk boundaries', async () => {
+    // One plain JSONL file is pushed as a single chunk; the parser has to yield
+    // part-way through it (>= 2 yields for 9001 lines) instead of blocking.
+    const lines: unknown[] = [header()]
+    for (let i = 1; i <= 9000; i++) lines.push({ type: 'step/start', seq: i, time: nowMs(), data: {} })
+    const original = globalThis.setImmediate
+    let yields = 0
+    const spy = vi
+      .spyOn(globalThis, 'setImmediate')
+      .mockImplementation(((fn: (...args: unknown[]) => void, ...args: unknown[]) => {
+        yields++
+        return original(fn, ...args)
+      }) as typeof setImmediate)
+    try {
+      await parseDshTranscript(jsonl(...lines), 's')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(yields).toBeGreaterThanOrEqual(2)
   })
 
   it('counts exactly one transcript per session directory (highest version)', async () => {

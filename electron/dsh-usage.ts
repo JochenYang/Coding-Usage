@@ -183,6 +183,28 @@ function splitModel(provider: string, model: string): { providerId: string; mode
  * does, Node 26 counts it); the surviving text is the same on both.
  */
 export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: number } {
+  const frames = decodeZstdFrameChunks(raw)
+  const parts: Buffer[] = []
+  let result = frames.next()
+  while (!result.done) {
+    parts.push(result.value)
+    result = frames.next()
+  }
+  return { text: Buffer.concat(parts).toString('utf8'), droppedFrames: result.value }
+}
+
+/**
+ * Decode an append-only zstd transcript frame by frame, yielding each decoded
+ * frame and returning the number of undecodable frames.
+ *
+ * The frame walk is shared with the transcript reader, which feeds each frame
+ * straight into the line parser instead of concatenating the whole decoded
+ * transcript into one buffer and one string: a large transcript is hundreds of
+ * MB of decoded text, and holding the raw file, every decoded part, the
+ * concatenated copy and the split lines at once is what drove the scan's
+ * memory high-water mark.
+ */
+function* decodeZstdFrameChunks(raw: Buffer): Generator<Buffer, number, void> {
   const offsets: number[] = []
   let at = 0
   while ((at = raw.indexOf(ZSTD_MAGIC, at)) !== -1) {
@@ -192,10 +214,9 @@ export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: nu
   // A non-empty file with no frame at all is undecodable, not an empty
   // transcript: reporting it as complete would make the caller trust a session
   // that has nothing to say.
-  if (offsets.length === 0) return { text: '', droppedFrames: raw.length > 0 ? 1 : 0 }
+  if (offsets.length === 0) return raw.length > 0 ? 1 : 0
   if (offsets[0] !== 0) offsets.unshift(0)
 
-  const parts: Buffer[] = []
   let droppedFrames = 0
   let index = 0
   while (index < offsets.length) {
@@ -211,7 +232,7 @@ export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: nu
       }
     }
     if (decoded) {
-      parts.push(decoded)
+      yield decoded
       index = next
     } else {
       // Every candidate that merged in following frames failed, so this frame is
@@ -221,8 +242,255 @@ export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: nu
       index++
     }
   }
-  return { text: Buffer.concat(parts).toString('utf8'), droppedFrames }
+  return droppedFrames
 }
+
+/**
+ * One billable event as it is read off a line: only the fields the record
+ * builder needs, so the full parsed object (with message content) can be
+ * dropped immediately.
+ */
+interface CompactEvent {
+  seq: number
+  tsMs: number
+  identity: string
+  /** true when the event carries usable counters and a timestamp */
+  countable: boolean
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  providerId: string
+  modelId: string
+}
+
+interface TranscriptParser {
+  /**
+   * Feed decoded bytes. Resolves after the thread is yielded every
+   * PARSE_CHUNK_LINES lines — inside the chunk, so one big chunk (a whole plain
+   * transcript, or a large decoded frame) still yields part-way through.
+   */
+  push(chunk: Buffer): Promise<void>
+  /** Flush the last line and fold the collected events into the result */
+  finish(): ParsedTranscript
+}
+
+/**
+ * Incremental transcript parser: lines are cut out of decoded byte chunks as
+ * they arrive, so the reader never holds the whole decoded text, its split
+ * lines, or the full parsed event objects at once.
+ *
+ * The seeded-fork boundary sits *after* the events it covers (a v4 child
+ * appends its inherited prefix first), so a boundary discovered later cannot
+ * undo what was already collected. The parser therefore does two things in
+ * one line pass: it collects a compact event per billable line and tracks the
+ * boundary, then `finish` applies the boundary in order — the same order the
+ * two-pass parser used. Only a billable line's compact event is kept; every
+ * other line (and the message content of billable ones) is discarded as soon
+ * as it is parsed.
+ */
+function createTranscriptParser(sessionId: string): TranscriptParser {
+  const events: CompactEvent[] = []
+  let seedLength = 0
+  let headerRead = false
+  let linesSinceYield = 0
+  // Fragments of a line whose newline has not arrived yet. Each fragment is a
+  // copy (the chunk may be released right after `push`), and they are joined
+  // only once the newline shows up: repeatedly concatenating a growing carry
+  // buffer makes a line spanning many frames quadratic in copied bytes.
+  let carry: Buffer[] = []
+
+  const processLine = (line: Buffer): void => {
+    linesSinceYield++
+    const trimmed = line.toString('utf8').trim()
+    if (!trimmed) return
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch {
+      return // torn line from an appending writer
+    }
+    const entry = asRecord(parsed)
+    if (!entry) return
+    if (!headerRead) {
+      headerRead = true
+      if (str(entry.type) === 'session') seedLength = num(entry.seedLength)
+    }
+    const type = str(entry.type)
+    if (type === 'session/end-seed' && asRecord(entry.data)?.inherited === true) {
+      seedLength = num(entry.seq)
+    }
+    if (type !== 'assistant/message' && type !== 'assistant/attempt' && type !== 'compaction/summary') return
+
+    const seq = num(entry.seq)
+    const data = asRecord(entry.data)
+    const message = asRecord(data?.message)
+    const messageId = str(message?.id)
+    // Only a real message id identifies a generation across snapshots. An event
+    // without one is identified by its own key, which must never enter the
+    // message-id namespace (`id:foo#3` colliding with session `id:foo`, seq 3).
+    const identity = messageId ? `id:${messageId}` : ''
+
+    const usage = asRecord(data?.usage)
+    if (!usage) {
+      events.push({
+        seq,
+        tsMs: 0,
+        identity,
+        countable: false,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        providerId: '',
+        modelId: '',
+      })
+      return
+    }
+    const input = num(usage.inputTokens)
+    const output = num(usage.outputTokens)
+    const cacheRead = num(usage.cacheReadTokens)
+    const cacheWrite = num(usage.cacheWriteTokens)
+    const tsMs = num(entry.time)
+    // A stub line (no counters or no timestamp) claims nothing on its own: the
+    // store may hold the real report for that event.
+    if (input + output + cacheRead + cacheWrite === 0 || tsMs <= 0) {
+      events.push({
+        seq,
+        tsMs,
+        identity,
+        countable: false,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        providerId: '',
+        modelId: '',
+      })
+      return
+    }
+
+    // An assistant message names its serving channel on `data.message.source`;
+    // a compaction summary (a billed provider call with no message) names it
+    // directly on `data`. Reading only the first path put those calls under
+    // `dsh/unknown`, where they could not be priced.
+    const messageSource = asRecord(message?.source)
+    const providerRaw = str(messageSource?.provider) || str(data?.provider)
+    const modelRaw = str(messageSource?.model) || str(data?.model)
+    const { providerId, modelId } = splitModel(providerRaw, modelRaw)
+    events.push({ seq, tsMs, identity, countable: true, input, output, cacheRead, cacheWrite, providerId, modelId })
+  }
+
+  const appendCarry = (slice: Buffer): void => {
+    if (slice.length > 0) carry.push(Buffer.from(slice))
+  }
+
+  const maybeYield = async (): Promise<void> => {
+    if (linesSinceYield < PARSE_CHUNK_LINES) return
+    linesSinceYield = 0
+    await yieldThread()
+  }
+
+  return {
+    async push(chunk: Buffer): Promise<void> {
+      let start = 0
+      if (carry.length > 0) {
+        const nl = chunk.indexOf(0x0a)
+        if (nl === -1) {
+          appendCarry(chunk)
+          return
+        }
+        appendCarry(chunk.subarray(0, nl))
+        const line = Buffer.concat(carry)
+        carry = []
+        processLine(line)
+        await maybeYield()
+        start = nl + 1
+      }
+      for (;;) {
+        const nl = chunk.indexOf(0x0a, start)
+        if (nl === -1) {
+          // Copy the tail: a subarray would keep the whole decoded frame alive
+          // until the next newline arrives.
+          if (start < chunk.length) appendCarry(chunk.subarray(start))
+          return
+        }
+        processLine(chunk.subarray(start, nl))
+        start = nl + 1
+        await maybeYield()
+      }
+    },
+
+    finish(): ParsedTranscript {
+      if (carry.length > 0) {
+        const tail = Buffer.concat(carry)
+        carry = []
+        processLine(tail)
+      }
+
+      const records: UsageRecord[] = []
+      // identity → index in `records`, so a later snapshot of the same generation
+      // replaces the earlier one instead of being dropped
+      const byIdentity = new Map<string, number>()
+      const claimedKeys: string[] = []
+      /**
+       * Snapshots with no usable counters, held back: they claim nothing on their
+       * own (the store may hold the real report), but if the same generation later
+       * has a valid report, these keys are superseded and must be claimed too —
+       * otherwise the store's stale snapshot row is added as an extra event.
+       */
+      const pendingStubs: Array<{ key: string; identity: string }> = []
+      for (const event of events) {
+        const key = `${sessionId}#${event.seq}`
+        // An inherited event belongs to the parent session: this transcript knows
+        // about it (so the store must not bill it to the child) but does not count it.
+        if (seedLength > 0 && event.seq < seedLength) {
+          claimedKeys.push(key)
+          continue
+        }
+        if (!event.countable) {
+          if (event.identity) pendingStubs.push({ key, identity: event.identity })
+          continue
+        }
+        claimedKeys.push(key)
+        // Records are keyed by message id when there is one, so a later snapshot
+        // supersedes the earlier one instead of being counted beside it.
+        const recordKey = event.identity || key
+        const record: UsageRecord = {
+          key,
+          identity: event.identity,
+          tsMs: event.tsMs,
+          providerId: event.providerId,
+          modelId: event.modelId,
+          input: event.input,
+          output: event.output,
+          cacheRead: event.cacheRead,
+          cacheWrite: event.cacheWrite,
+        }
+        const previous = byIdentity.get(recordKey)
+        if (previous === undefined) {
+          byIdentity.set(recordKey, records.length)
+          records.push(record)
+        } else {
+          // A later snapshot supersedes the earlier one; its key is already claimed
+          records[previous] = record
+        }
+      }
+
+      // An early snapshot that has no counters of its own is superseded once the same
+      // generation reports a real one: claim its key so the store's stale row for it
+      // is not added on top.
+      for (const stub of pendingStubs) {
+        if (byIdentity.has(stub.identity)) claimedKeys.push(stub.key)
+      }
+
+      return { records, claimedKeys }
+    },
+  }
+}
+
+/** Yield the thread between chunks so a large transcript does not stall it */
+const yieldThread = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve))
 
 /**
  * Parse one transcript into usage records. Never throws: an unparsable line is
@@ -239,124 +507,13 @@ export function decodeZstdFrames(raw: Buffer): { text: string; droppedFrames: nu
  * usage, all-zero counters or no timestamp claims nothing, so the app's usage
  * store can still supply that event instead of being blocked by a stub.
  *
- * Exported for unit tests; `readDshUsage` is the only production caller.
+ * Exported for unit tests; the transcript reader feeds the same parser frame
+ * by frame.
  */
 export async function parseDshTranscript(text: string, sessionId = ''): Promise<ParsedTranscript> {
-  const records: UsageRecord[] = []
-  // identity → index in `records`, so a later snapshot of the same generation
-  // replaces the earlier one instead of being dropped
-  const byIdentity = new Map<string, number>()
-  const lines: unknown[] = []
-
-  // First pass: collect the lines and the seeded-fork boundary. The boundary
-  // event sits *after* the events it covers (a v4 child appends its inherited
-  // prefix first), so it cannot be discovered while streaming. This pass is
-  // where the time goes (JSON.parse per line over tens of MB), so it yields the
-  // main thread every PARSE_CHUNK_LINES lines; the passes below work on the
-  // parsed objects and are cheap by comparison.
-  let seedLength = 0
-  let headerRead = false
-  const rawLines = text.split('\n')
-  for (let i = 0; i < rawLines.length; i++) {
-    const trimmed = rawLines[i].trim()
-    if (!trimmed) continue
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      continue // torn line from an appending writer
-    }
-    const entry = asRecord(parsed)
-    if (!entry) continue
-    lines.push(entry)
-    if (!headerRead) {
-      headerRead = true
-      if (str(entry.type) === 'session') seedLength = num(entry.seedLength)
-    }
-    if (str(entry.type) === 'session/end-seed' && asRecord(entry.data)?.inherited === true) {
-      seedLength = num(entry.seq)
-    }
-    if ((i + 1) % PARSE_CHUNK_LINES === 0) await new Promise<void>((resolve) => setImmediate(resolve))
-  }
-
-  // Second pass: the billable events
-  const claimedKeys: string[] = []
-  /**
-   * Snapshots with no usable counters, held back: they claim nothing on their
-   * own (the store may hold the real report), but if the same generation later
-   * has a valid report, these keys are superseded and must be claimed too —
-   * otherwise the store's stale snapshot row is added as an extra event.
-   */
-  const pendingStubs: Array<{ key: string; identity: string }> = []
-  for (const entry of lines as Record<string, unknown>[]) {
-    const type = str(entry.type)
-    if (type !== 'assistant/message' && type !== 'assistant/attempt' && type !== 'compaction/summary') continue
-
-    const seq = num(entry.seq)
-    const key = `${sessionId}#${seq}`
-    // An inherited event belongs to the parent session: this transcript knows
-    // about it (so the store must not bill it to the child) but does not count it.
-    if (seedLength > 0 && seq < seedLength) {
-      claimedKeys.push(key)
-      continue
-    }
-
-    const data = asRecord(entry.data)
-    const message = asRecord(data?.message)
-    const messageId = str(message?.id)
-    // Only a real message id identifies a generation across snapshots. An event
-    // without one is identified by its own key, which must never enter the
-    // message-id namespace (`id:foo#3` colliding with session `id:foo`, seq 3).
-    const identity = messageId ? `id:${messageId}` : ''
-
-    const usage = asRecord(data?.usage)
-    if (!usage) {
-      if (identity) pendingStubs.push({ key, identity })
-      continue
-    }
-    const input = num(usage.inputTokens)
-    const output = num(usage.outputTokens)
-    const cacheRead = num(usage.cacheReadTokens)
-    const cacheWrite = num(usage.cacheWriteTokens)
-    const tsMs = num(entry.time)
-    // A stub line (no counters or no timestamp) claims nothing on its own: the
-    // store may hold the real report for that event.
-    if (input + output + cacheRead + cacheWrite === 0 || tsMs <= 0) {
-      if (identity) pendingStubs.push({ key, identity })
-      continue
-    }
-
-    // An assistant message names its serving channel on `data.message.source`;
-    // a compaction summary (a billed provider call with no message) names it
-    // directly on `data`. Reading only the first path put those calls under
-    // `dsh/unknown`, where they could not be priced.
-    const messageSource = asRecord(message?.source)
-    const providerRaw = str(messageSource?.provider) || str(data?.provider)
-    const modelRaw = str(messageSource?.model) || str(data?.model)
-    const { providerId, modelId } = splitModel(providerRaw, modelRaw)
-    claimedKeys.push(key)
-    // Records are keyed by message id when there is one, so a later snapshot
-    // supersedes the earlier one instead of being counted beside it.
-    const recordKey = identity || key
-    const record: UsageRecord = { key, identity, tsMs, providerId, modelId, input, output, cacheRead, cacheWrite }
-    const previous = byIdentity.get(recordKey)
-    if (previous === undefined) {
-      byIdentity.set(recordKey, records.length)
-      records.push(record)
-    } else {
-      // A later snapshot supersedes the earlier one; its key is already claimed
-      records[previous] = record
-    }
-  }
-
-  // An early snapshot that has no counters of its own is superseded once the same
-  // generation reports a real one: claim its key so the store's stale row for it
-  // is not added on top.
-  for (const stub of pendingStubs) {
-    if (byIdentity.has(stub.identity)) claimedKeys.push(stub.key)
-  }
-
-  return { records, claimedKeys }
+  const parser = createTranscriptParser(sessionId)
+  await parser.push(Buffer.from(text, 'utf8'))
+  return parser.finish()
 }
 
 /** Fold the flat records into `tokscale graph`-shaped contributions */
@@ -450,13 +607,34 @@ async function collectSessionFiles(
   return out
 }
 
-/** Whole transcript text plus how many frames were undecodable, or null */
-async function readTranscriptText(path: string): Promise<{ text: string; droppedFrames: number } | null> {
+/**
+ * Decode a transcript into the parser frame by frame and fold it into records,
+ * plus how many frames were undecodable, or null when the file is unreadable.
+ * Each decoded frame is consumed and released before the next one is
+ * decompressed — no concatenated transcript buffer or full text string.
+ */
+async function readTranscript(
+  path: string,
+  sessionId: string,
+): Promise<{ parsed: ParsedTranscript; droppedFrames: number } | null> {
   try {
     const info = await stat(path)
     if (!info.isFile() || info.size === 0 || info.size > MAX_FILE_BYTES) return null
     const raw = await readFile(path)
-    return path.endsWith('.zstd') ? decodeZstdFrames(raw) : { text: raw.toString('utf8'), droppedFrames: 0 }
+    const parser = createTranscriptParser(sessionId)
+    let droppedFrames = 0
+    if (path.endsWith('.zstd')) {
+      const frames = decodeZstdFrameChunks(raw)
+      let result = frames.next()
+      while (!result.done) {
+        await parser.push(result.value)
+        result = frames.next()
+      }
+      droppedFrames = result.value
+    } else {
+      await parser.push(raw)
+    }
+    return { parsed: parser.finish(), droppedFrames }
   } catch {
     return null
   }
@@ -507,14 +685,14 @@ async function loadSession(
     return cached
   }
 
-  const text = await readTranscriptText(path)
+  const text = await readTranscript(path, sessionId)
   if (text == null) return null
   const entry = {
     ino: info.ino,
     ctimeMs: info.ctimeMs,
     mtimeMs: info.mtimeMs,
     size: info.size,
-    parsed: await parseDshTranscript(text.text, sessionId),
+    parsed: text.parsed,
     droppedFrames: text.droppedFrames,
   }
   if (sessionCache.size >= MAX_CACHED_SESSIONS) sessionCache.clear()
