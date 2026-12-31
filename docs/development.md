@@ -27,6 +27,10 @@ npm test           # vitest 单元测试
 > `npm run build` 与 `npm run build:web` **共用 `dist/`**。先 `build:web` 再 `build` 才能得到
 > 可在 Electron `file://` 下加载的产物；验证桌面端前请重跑 `npm run build`。
 
+> `@lobehub/icons` 是 devDependency：图标只在构建期经 Vite 打进 `dist/`，运行时不需要它，
+> 打包时不会进入 `app.asar`（48 MB 的包与它自动安装的 peer 树都不再随包分发）。
+> 因此 `npm ci --omit=dev` 无法构建渲染层，CI 与发布流程都用完整的 `npm ci`。
+
 > 两个 dev server 都**不监听** `.tmp/`、`.devflow/`、`.playwright-cli/`（`server.watch.ignored`，
 > `vite.config.ts` 与 `electron.vite.config.ts` 各写一份、保持一致）。这些目录放本地临时文件，
 > 可能正被别的进程锁着（比如验证用的无头浏览器配置目录）；Windows 上 Vite 监听到被锁的文件会以

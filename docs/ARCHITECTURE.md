@@ -45,6 +45,7 @@ src/
     agent-config/         # Agent 配置台（AgentConfigSection / ProviderCard / ProviderDrawer / ModelEditor）
     beui/                 # 自建交互组件（drawer / switch / select / popover / confirm-dialog）
     ProviderLogo.tsx      # 品牌图标（@lobehub/icons 离线打包 + 字母兜底），图标经 logos/lobehub-icons.ts 按品牌引入
+                          # （@lobehub/icons 是 devDependency：只在构建期被打进 bundle，不进 asar）
     logos/lobehub-icons.ts # 本应用用到的 @lobehub/icons 品牌，逐个从包的品牌目录引入——包入口 barrel 还导出 showcase
                           #   组件，其依赖链（@lobehub/ui → streamdown/katex/marked/MDX/第二份 motion）带 CSS-in-JS
                           #   副作用抖不掉，曾让入口块多出约 1.5 MB；logos/lobehub-ui.ts 是 `@lobehub/ui` 的精确 alias

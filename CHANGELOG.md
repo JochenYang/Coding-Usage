@@ -10,6 +10,18 @@ release workflow 会自动构建 Windows 安装包并用本文件生成双语 re
 双语条目对齐维护：`### 中文` / `### English` 子节条目一一对应、顺序一致，
 新条目加在列表顶部。
 
+## [Unreleased]
+
+### 中文
+- 优化：应用资源包缩小约 25 MB（57.4 → 32.6 MB）——图标库只在构建期使用，不再随安装包分发
+- 优化：DeepSeek Harness 会话转录改为逐帧解压、逐行解析，扫描期间的内存占用明显降低
+- 优化：启动时读取额度缓存、托盘偏好与窗口位置的三个文件改为并行，不再逐个等待
+
+### English
+- Improved: the app package shrinks by about 25 MB (57.4 → 32.6 MB) — the icon library is build-time only and no longer ships in the installer
+- Improved: DeepSeek Harness session transcripts are now decompressed frame by frame and parsed line by line, noticeably lowering memory use during a scan
+- Improved: startup reads the quota cache, tray preferences and window position in parallel instead of one after another
+
 ## [v0.12.5] - 2026-12-26
 
 ### 中文

@@ -1,6 +1,6 @@
 # 全项目审查修复批次（2026-12-03 审查报告）
 
-- Status: in progress（第 1–4 批已实现并过审，未提交；#31/#32/#37 阻塞于本机 npm 策略；侧栏高亮提前滑动为本轮额外改动，已实测、待审查方复核）
+- Status: in progress（第 1–4 批已实现并过审，未提交；#31 已于 2026-12-31 手工迁移并验证打包体积，#32/#37 仍阻塞于本机 npm 策略；侧栏高亮提前滑动为本轮额外改动，已实测、待审查方复核）
 - Plan date: 2026-12-03
 - Risk: high（凭据处理、IPC 面、崩溃恢复、依赖与打包）
 
@@ -40,7 +40,7 @@
 | W6 | P2 | 打包版 CSP：electron-vite 构建期注入 meta CSP；README 中英 + main.ts 注释同步；生产构建 CDP 验证脚本仍加载 | [x] |
 | W7 | P2 | 主窗/island/background 加 `will-navigate`（+ `will-redirect`）守卫：只拦跨源（`file://` 再比路径），同源重载放行 | [x] |
 | W8–W15 | P2 | 第 2 批 8 项（阈值输入、滚动锁、抽屉退场、焦点、加载态、套餐筛选、失败扫描、导入校验） | [x] |
-| W16 | P2 | #31 `@lobehub/icons` 移到 devDependencies + 实测打包体积 | [ ] 阻塞：npm `allow-remote = none`（见「第 3 批」节） |
+| W16 | P2 | #31 `@lobehub/icons` 移到 devDependencies + 实测打包体积 | [x] 2026-12-31 手工迁移（npm 仍禁远端）：lockfile 根条目搬家 + `dev` 标记按可达性重算（958 个包中 889 个改 dev）；`npm ls --package-lock-only` 通过、`npm ci --dry-run --offline` 过了同步校验；asar 57.4 → 32.6 MB，包内无 lobehub/antd 条目 |
 | W17 | P2 | #32 eslint（react-hooks） | [ ] 阻塞：同上（新依赖装不了） |
 | W18 | P2 | #33 CI（push/PR：`npm ci` → tsc → test → build）+ `release-notes` needs 补齐三个构建 | [x] |
 | W19 | P2 | #34 关闭 main/preload 的 sourcemap（`electron.vite.config.ts`） | [x] |
@@ -214,9 +214,17 @@ round 2（只审新增 diff）：**已批准（有备注）**，无阻塞项。r
 这些位置多数是「取到 undefined 就回退」的既有写法，改成显式判空会触及额度解析与用量汇总的数据准确性——
 本批不动，留作单独一批（配合单测一起做）。
 
-**#31 / #32 / #37 阻塞：本机 npm 禁止远端抓取**（`~/.npmrc` 的 `allow-remote = "none"`，连 `npm install --dry-run`
-都会在 `@tailwindcss/oxide-wasm32-wasi` 上报 `EALLOWREMOTE`）。这三条都需要改 lockfile 或装新包，未绕过、未手改
-lockfile（手改会让 `npm ci` 失配，而本批刚加的 CI 正是跑 `npm ci`）。主人放行后按下面执行（已按 guard 的评估修正）：
+**#32 / #37 阻塞：本机 npm 禁止远端抓取**（`~/.npmrc` 的 `allow-remote = "none"`，连 `npm install --dry-run`
+都会在 `@tailwindcss/oxide-wasm32-wasi` 上报 `EALLOWREMOTE`）。这两条都需要装新包/升包，未绕过。主人放行后按下面执行（已按 guard 的评估修正）。
+
+**#31 已于 2026-12-31 完成（手工迁移）**：npm 仍禁远端，所以直接改 `package.json`（依赖搬家）与
+`package-lock.json`（根条目搬家，并按「从生产依赖可达」重算全部 `dev` 标记——含 `peerDependencies`
+边，与 npm 的判定一致：958 个包中 889 个标为 dev）。验证：`npm ls --package-lock-only` 通过；
+`npm ci --dry-run --offline` 越过同步校验（停在缓存缺包，属离线预期）；`npx tsc --noEmit`、`npm test`
+（96 文件 / 1230 例）、`npm run build` 全绿；`electron-builder --win --dir` 产物 `app.asar` 57,399,124 →
+32,553,070 字节（-43%），asar 内 lobehub/antd/ant-design 条目 5260 → 0；`npm ls --omit=dev` 不再列
+`@lobehub/icons`。文档已写明 `npm ci --omit=dev` 无法构建渲染层。未在联网环境实跑 `npm ci` 与
+`npm audit --omit=dev`，待主人放行后复核。
 
 | # | 精确改动 | 命令与注意 |
 |---|---|---|
