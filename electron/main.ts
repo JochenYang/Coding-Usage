@@ -2260,19 +2260,25 @@ if (!gotSingleInstanceLock) {
   void app.whenReady().then(async () => {
     applyCsp()
     initIlinkSession(net.fetch)
+    const userData = app.getPath('userData')
     // Point the usage history store at userData before any scan can run, so a
     // first refresh already merges into the persistent history.
-    initUsageStore(app.getPath('userData'))
-    // The quota snapshot must be loaded before the renderer asks for it, or the
-    // cards would paint the empty state and then jump to the stored numbers.
-    await initQuotaStore(app.getPath('userData'))
-    initPastedRequests(app.getPath('userData'))
-    initOpendesignStore(app.getPath('userData'))
-    // The first window's base colour and the tray labels need the last
-    // theme/locale before any window exists: the renderer's push only arrives
-    // once that window has loaded.
-    trayPrefs = await loadTrayPrefs(app.getPath('userData'), trayPrefs)
-    await loadWindowState()
+    initUsageStore(userData)
+    initPastedRequests(userData)
+    initOpendesignStore(userData)
+    // Three independent files are read before the first window exists: the
+    // quota snapshot (the renderer asks for it, or the cards would paint the
+    // empty state and then jump to the stored numbers), the last theme/locale
+    // (the first window's base colour and the tray labels need it before any
+    // window exists — the renderer's push only arrives once that window has
+    // loaded) and the saved window rectangle. Awaiting them together keeps the
+    // pre-window path to one round of disk I/O.
+    const [, prefs] = await Promise.all([
+      initQuotaStore(userData),
+      loadTrayPrefs(userData, trayPrefs),
+      loadWindowState(),
+    ])
+    trayPrefs = prefs
     registerIpc()
     // OS theme flipped while in 'system' mode: the renderer re-resolves its dark
     // class on this same change, so the window's base colour follows it here.
